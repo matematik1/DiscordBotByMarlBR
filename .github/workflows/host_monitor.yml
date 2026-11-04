@@ -20,8 +20,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_STATE_TOKEN }}
           REPOSITORY: ${{ github.repository }}
 
-          # TEST MODE: поменяй на false после проверки
-          TEST_WEBHOOK: "true"
+          # TEST MODE
+          TEST_WEBHOOK: "false"
 
         run: |
           set -e
