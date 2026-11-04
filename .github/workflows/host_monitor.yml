@@ -18,6 +18,7 @@ jobs:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
           CEO_ROLL_ID: ${{ secrets.CEO_ROLL_ID }}
           GH_STATE_TOKEN: ${{ secrets.GH_STATE_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_STATE_TOKEN }}
           REPOSITORY: ${{ github.repository }}
         run: |
           set -e
