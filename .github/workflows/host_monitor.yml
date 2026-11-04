@@ -17,13 +17,38 @@ jobs:
           DEPLOYMENT_ID: ${{ secrets.DEPLOYMENT_ID }}
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
           CEO_ROLL_ID: ${{ secrets.CEO_ROLL_ID }}
-          GH_STATE_TOKEN: ${{ secrets.GH_STATE_TOKEN }}
           GH_TOKEN: ${{ secrets.GH_STATE_TOKEN }}
           REPOSITORY: ${{ github.repository }}
+
+          # TEST MODE: поменяй на false после проверки
+          TEST_WEBHOOK: "true"
+
         run: |
           set -e
 
           API="https://bot-hosting.net/api/v1"
+
+          # =====================================
+          # 1. Проверка Discord Webhook
+          # =====================================
+
+          if [ "$TEST_WEBHOOK" = "true" ]; then
+            echo "Testing Discord Webhook..."
+
+            jq -n \
+              --arg content "🧪 TEST: Bot Hosting Monitor webhook is working!" \
+              '{content: $content}' > test_payload.json
+
+            curl -fsS -X POST "$DISCORD_WEBHOOK" \
+              -H "Content-Type: application/json" \
+              --data @test_payload.json
+
+            echo "Webhook test successful!"
+          fi
+
+          # =====================================
+          # 2. Получение статуса Bot-Hosting
+          # =====================================
 
           RESPONSE=$(curl -fsS \
             -H "Authorization: Bearer $BH_API_KEY" \
@@ -33,32 +58,81 @@ jobs:
 
           echo "Current bot state: $STATE"
 
+          # Проверяем допустимые статусы
+          if [ "$STATE" != "running" ] && [ "$STATE" != "offline" ]; then
+            echo "Unknown or transitional state: $STATE"
+            exit 0
+          fi
+
+          # =====================================
+          # 3. Получение предыдущего статуса
+          # =====================================
+
           PREVIOUS=$(gh api \
             "repos/$REPOSITORY/actions/variables/BOT_LAST_STATE" \
             --jq '.value' 2>/dev/null || echo "unknown")
 
-          if [ "$STATE" = "offline" ] && [ "$PREVIOUS" != "offline" ]; then
-            MESSAGE="💀 BOT ЗАВЕРШИЛ РАБОТУ!
+          echo "Previous bot state: $PREVIOUS"
+
+          # =====================================
+          # 4. Обработка изменения статуса
+          # =====================================
+
+          if [ "$STATE" != "$PREVIOUS" ]; then
+
+            if [ "$PREVIOUS" = "unknown" ]; then
+              echo "Initial state detected. No notification."
+
+            elif [ "$STATE" = "offline" ]; then
+
+              MESSAGE="💀 БОТ ЗАВЕРШИЛ РАБОТУ!
 
           Продли хост, дебил 67.
 
           Deployment: $DEPLOYMENT_ID
           Status: OFFLINE"
 
-            jq -n \
-              --arg content "<@&$CEO_ROLL_ID> $MESSAGE" \
-              '{content: $content, allowed_mentions: {parse: ["roles"]}}' \
-              > payload.json
+              jq -n \
+                --arg content "<@&$CEO_ROLL_ID> $MESSAGE" \
+                '{content: $content, allowed_mentions: {parse: ["roles"]}}' \
+                > payload.json
 
-            curl -fsS -X POST "$DISCORD_WEBHOOK" \
-              -H "Content-Type: application/json" \
-              --data @payload.json
-          fi
+              curl -fsS -X POST "$DISCORD_WEBHOOK" \
+                -H "Content-Type: application/json" \
+                --data @payload.json
 
-          if [ "$STATE" = "running" ] || [ "$STATE" = "offline" ]; then
+            elif [ "$STATE" = "running" ]; then
+
+              MESSAGE="🟢 БОТ УСПЕШНО ВОЗОБНОВИЛ РАБОТУ!
+
+          Бот снова онлайн и готов к работе.
+
+          Deployment: $DEPLOYMENT_ID
+          Status: RUNNING"
+
+              jq -n \
+                --arg content "$MESSAGE" \
+                '{content: $content}' \
+                > payload.json
+
+              curl -fsS -X POST "$DISCORD_WEBHOOK" \
+                -H "Content-Type: application/json" \
+                --data @payload.json
+
+            fi
+
+            # =====================================
+            # 5. Сохранение нового статуса
+            # =====================================
+
             gh api \
               --method PATCH \
               "repos/$REPOSITORY/actions/variables/BOT_LAST_STATE" \
               -f value="$STATE" \
               -H "Accept: application/vnd.github+json"
+
+            echo "Status updated: $PREVIOUS -> $STATE"
+
+          else
+            echo "Status unchanged: $STATE"
           fi
