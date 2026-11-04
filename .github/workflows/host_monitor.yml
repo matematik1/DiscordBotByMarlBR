@@ -1,0 +1,63 @@
+
+name: Bot Hosting Monitor
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check bot status
+        env:
+          BH_API_KEY: ${{ secrets.BH_API_KEY }}
+          DEPLOYMENT_ID: ${{ secrets.DEPLOYMENT_ID }}
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          CEO_ROLL_ID: ${{ secrets.CEO_ROLL_ID }}
+          GH_STATE_TOKEN: ${{ secrets.GH_STATE_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -e
+
+          API="https://bot-hosting.net/api/v1"
+
+          RESPONSE=$(curl -fsS \
+            -H "Authorization: Bearer $BH_API_KEY" \
+            "$API/deployments/$DEPLOYMENT_ID")
+
+          STATE=$(echo "$RESPONSE" | jq -r '.state')
+
+          echo "Current bot state: $STATE"
+
+          PREVIOUS=$(gh api \
+            "repos/$REPOSITORY/actions/variables/BOT_LAST_STATE" \
+            --jq '.value' 2>/dev/null || echo "unknown")
+
+          if [ "$STATE" = "offline" ] && [ "$PREVIOUS" != "offline" ]; then
+            MESSAGE="💀 BOT ЗАВЕРШИЛ РАБОТУ!
+
+          Продли хост, дебил 67.
+
+          Deployment: $DEPLOYMENT_ID
+          Status: OFFLINE"
+
+            jq -n \
+              --arg content "<@&$CEO_ROLL_ID> $MESSAGE" \
+              '{content: $content, allowed_mentions: {parse: ["roles"]}}' \
+              > payload.json
+
+            curl -fsS -X POST "$DISCORD_WEBHOOK" \
+              -H "Content-Type: application/json" \
+              --data @payload.json
+          fi
+
+          if [ "$STATE" = "running" ] || [ "$STATE" = "offline" ]; then
+            gh api \
+              --method PATCH \
+              "repos/$REPOSITORY/actions/variables/BOT_LAST_STATE" \
+              -f value="$STATE" \
+              -H "Accept: application/vnd.github+json"
+          fi
