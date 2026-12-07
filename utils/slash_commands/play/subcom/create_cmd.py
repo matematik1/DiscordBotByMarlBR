@@ -1,5 +1,6 @@
 import disnake
 from utils.config import LFG_CHANNEL_ID
+from utils.play_rank import resolve_rank
 from utils.slash_commands.play.helpers import (
     JoinVoiceView, 
     get_or_create_voice_channel,
@@ -38,14 +39,16 @@ async def handle_create_party(inter: disnake.ApplicationCommandInteraction, game
     avatar_file = None
     if game == "Dota 2":
         try:
-            parsed_mmr = int(mmr) if mmr.isdigit() else 0
-            rank_name, rank_file_name = get_rank_info(parsed_mmr)
-            
-            avatar_buf = await create_avatar_with_rank(inter.author.display_avatar, rank_file_name)
-            avatar_file = disnake.File(fp=avatar_buf, filename="ranked_avatar.png")
-            
-            if mmr.isdigit():
-                mmr = f"{mmr} ({rank_name})"
+            # Ранг за введеним MMR або за рангівою роллю автора (див. utils/play_rank.py)
+            rank = resolve_rank(inter.author, str(mmr))
+            if rank:
+                rank_name, rank_file_name, parsed_mmr = rank
+                avatar_buf = await create_avatar_with_rank(inter.author.display_avatar, rank_file_name)
+                avatar_file = disnake.File(fp=avatar_buf, filename="ranked_avatar.png")
+                if parsed_mmr is not None:
+                    mmr = f"{parsed_mmr} ({rank_name})"
+                elif str(mmr) == "Any":
+                    mmr = f"Any (ваш ранг: {rank_name})"
         except Exception as e:
             print(f"Avatar error: {e}")
 
