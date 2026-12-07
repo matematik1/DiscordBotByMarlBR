@@ -19,12 +19,15 @@ intents.message_content = True
 intents.members = True
 intents.presences = True
 
+# Бот працює під один сервер, тому ID прописаний жорстко
+TEST_GUILDS = [1543687732105052348]
+
 bot = commands.Bot(
     command_prefix="!", 
     intents=disnake.Intents.all(), 
     help_command=None,
     case_insensitive=True,
-    test_guilds=[1543687732105052348]
+    test_guilds=TEST_GUILDS
 )
 
 bot.is_restarting = False
@@ -34,7 +37,7 @@ async def on_ready():
     print(f'Logged in as {bot.user.name} ({bot.user.id})')
     # Діагностика: скільки слеш-команд бот зареєстрував і для яких серверів
     print(f'Слеш-команд зареєстровано: {len(bot.all_slash_commands)}; '
-          f'test_guilds: {bot.test_guilds}; сервери бота: {[g.id for g in bot.guilds]}')
+          f'test_guilds: {TEST_GUILDS}; сервери бота: {[g.id for g in bot.guilds]}')
 
 @bot.event
 async def on_member_join(member: disnake.Member):
