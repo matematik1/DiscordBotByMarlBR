@@ -68,10 +68,16 @@ def _vgradient(size: tuple[int, int], top: tuple, bottom: tuple) -> Image.Image:
     return img
 
 
-def _frame(color: tuple) -> Image.Image:
-    """Єдина рамка всіх карток, як у анімації: темне тіло, метал кольору рідкості, подвійна окантовка."""
+def _frame(color: tuple, foil: bool = False) -> Image.Image:
+    """Єдина рамка всіх карток, як у анімації: темне тіло, метал кольору рідкості, подвійна окантовка.
+
+    У foil-картки метал рамки райдужний (окрема розкраска), решта шаблону та сама.
+    """
     light, dark = _mix(color, (255, 255, 255), 0.45), _mix(color, (0, 0, 0), 0.5)
     img = _vgradient((CARD_W, CARD_H), light, dark)  # «метал» рамки
+    if foil:
+        img = Image.new("RGBA", (CARD_W, CARD_H), (40, 40, 48, 255))
+        img.alpha_composite(_holo((CARD_W, CARD_H), 255))
     d = ImageDraw.Draw(img)
     inner = (11, 11, CARD_W - 12, CARD_H - 12)
     body = _vgradient((inner[2] - inner[0], inner[3] - inner[1]), (44, 44, 50), (22, 22, 26))
@@ -124,7 +130,7 @@ def render_card(card: Card, count: int = 0, foil: bool = False) -> Image.Image:
     from .data import ATTRIBUTE_SHORT
     color = RARITY_COLOR[card.rarity]
     light = _mix(color, (255, 255, 255), 0.5)
-    img = _frame(color)
+    img = _frame(color, foil)
     draw = ImageDraw.Draw(img)
 
     # Верхня планка: число сили, назва рідкості, логотип
@@ -164,8 +170,12 @@ def render_card(card: Card, count: int = 0, foil: bool = False) -> Image.Image:
             sd.line([(CARD_W - 60 + k - 150, CARD_H), (CARD_W - 60 + k + 150, 0)], fill=(255, 255, 255, max(0, 34 - abs(k - 45) // 2)), width=3)
         img.alpha_composite(sheen)
 
-    if foil:
-        img.alpha_composite(_holo(img.size, 55))
+    if foil:  # відблиск лише всередині рамки: райдужна рамка лишається чистою
+        glow = _holo(img.size, 60)
+        glow_mask = Image.new("L", img.size, 0)
+        ImageDraw.Draw(glow_mask).rectangle((24, 68, CARD_W - 25, 308), fill=255)
+        glow.putalpha(Image.composite(glow.getchannel("A"), Image.new("L", img.size, 0), glow_mask))
+        img.alpha_composite(glow)
 
     if count > 1:
         draw.rounded_rectangle((CARD_W - 62, 316 - 40, CARD_W - 28, 316 - 12), radius=8, fill=(0, 0, 0, 215))
@@ -237,31 +247,33 @@ def _album_back(rarity: str) -> Image.Image:
     return render_back(rarity, dim=0.45).resize((_AL_W, _AL_H), Image.Resampling.LANCZOS)
 
 
-def album_pages() -> int:
+def album_pages(foil_count: int = 0) -> int:
+    """Кількість сторінок альбому: спочатку foil-картки гравця, потім увесь каталог."""
     from .data import CATALOG
-    return max(1, -(-len(CATALOG) // ALBUM_PER_PAGE))
+    return max(1, -(-(len(CATALOG) + foil_count) // ALBUM_PER_PAGE))
 
 
 def render_album(owned: dict[int, int], page: int, foils: dict[int, int] | None = None) -> io.BytesIO:
-    """Сторінка альбому: зібрані картки повністю, незібрані закриті рубашкою; підпис «№ Ім'я» під кожною."""
-    from .data import CARD_NUMBER, CATALOG
-    chunk = CATALOG[page * ALBUM_PER_PAGE:(page + 1) * ALBUM_PER_PAGE]
+    """Сторінка альбому: на початку foil-картки (лише ті, що випали), далі каталог: зібрані відкриті, інші закриті."""
+    from .data import CARD_NUMBER, CATALOG, rarity_rank
+    foils = foils or {}
+    foil_cards = sorted((c for c in CATALOG if foils.get(c.hero_id)), key=lambda c: (-rarity_rank(c.rarity), c.name))
+    entries = [(c, True) for c in foil_cards] + [(c, False) for c in CATALOG]
+    chunk = entries[page * ALBUM_PER_PAGE:(page + 1) * ALBUM_PER_PAGE]
     rows = max(1, -(-len(chunk) // ALBUM_COLS))
     width = ALBUM_COLS * _AL_W + (ALBUM_COLS + 1) * _AL_GAP
     height = rows * (_AL_H + _AL_CAP) + (rows + 1) * _AL_GAP
     canvas = Image.new("RGBA", (width, height), (24, 25, 28, 255))
     draw = ImageDraw.Draw(canvas)
-    for i, card in enumerate(chunk):
+    for i, (card, is_foil) in enumerate(chunk):
         x = _AL_GAP + (i % ALBUM_COLS) * (_AL_W + _AL_GAP)
         y = _AL_GAP + (i // ALBUM_COLS) * (_AL_H + _AL_CAP + _AL_GAP)
-        foil = bool(foils and foils.get(card.hero_id))
-        count = owned.get(card.hero_id, 0) + (foils or {}).get(card.hero_id, 0)
-        canvas.alpha_composite(_album_face(card) if owned.get(card.hero_id) else _album_foil(card) if foil
-                               else _album_back(card.rarity), (x, y))
-        if foil:  # золота зірка в куті: у гравця є foil-версія
-            draw.polygon(_star_points(x + _AL_W - 14, y + _AL_H - 14, 9), fill=(255, 224, 120, 255), outline=(120, 80, 10, 255))
-        label = f"#{CARD_NUMBER[card.hero_id]:03d} {card.name}" + (f" x{count}" if count > 1 else "")
-        color = (235, 235, 240) if count else (120, 120, 130)
+        count = foils.get(card.hero_id, 0) if is_foil else owned.get(card.hero_id, 0)
+        have = count or (not is_foil and foils.get(card.hero_id, 0))
+        canvas.alpha_composite(_album_foil(card) if is_foil else _album_face(card) if have else _album_back(card.rarity), (x, y))
+        prefix = "FOIL " if is_foil else ""
+        label = f"{prefix}#{CARD_NUMBER[card.hero_id]:03d} {card.name}" + (f" x{count}" if count > 1 else "")
+        color = (255, 224, 120) if is_foil else (235, 235, 240) if have else (120, 120, 130)
         font = _font(12)
         while font.size > 8 and draw.textlength(label, font=font) > _AL_W:
             font = _font(font.size - 1)

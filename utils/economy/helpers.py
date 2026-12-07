@@ -107,12 +107,26 @@ def boost_items() -> list[dict]:
     return items
 
 
+def card_pack_items() -> list[dict]:
+    """Паки карток героїв: купуються в запас (кількість задається у вікні), відкриваються командою /cards open."""
+    from utils.config import CARD_BULK_MAX_DISCOUNT, CARD_BULK_STEP, CARD_PACK_PRICE, CARD_PACK_SIZE, CARD_PREMIUM_PRICE
+    note = f"Скидка 1% за каждые {CARD_BULK_STEP} паков в покупке, максимум {CARD_BULK_MAX_DISCOUNT}%."
+    return [
+        {"kind": "cardpack", "key": "cardpack_standard", "pack": "standard", "name": "Пак карточек", "price": CARD_PACK_PRICE,
+         "emoji": "🃏", "description": f"{CARD_PACK_SIZE} карточки героев. {note}"},
+        {"kind": "cardpack", "key": "cardpack_premium", "pack": "premium", "name": "Премиум-пак карточек",
+         "price": CARD_PREMIUM_PRICE, "emoji": "💎", "description": f"Минимум «Редкая», больше шанс на epic+. {note}"},
+    ]
+
+
 def page_items(page: str) -> list[dict]:
     """Товари сторінки магазину: main, ranks або boosts."""
     if page == "ranks":
         return rank_items()
     if page == "boosts":
         return boost_items()
+    if page == "cards":
+        return card_pack_items()
     items = [
         {"kind": "role", "key": r["key"], "name": r["name"], "price": r["price"], "emoji": "🎭",
          "description": r["description"], "role": r}
@@ -131,12 +145,15 @@ PAGE_TITLES = {
     "main": "🛒 Магазин сервера",
     "ranks": "🎖️ Магазин: ранги Dota",
     "boosts": "⚡ Магазин: бусты опыта",
+    "cards": "🃏 Магазин: паки карточек",
 }
 PAGE_HINTS = {
-    "main": "Нажмите кнопку нужного товара. Ранги Dota и бусты опыта на отдельных страницах.",
+    "main": "Нажмите кнопку нужного товара. Ранги Dota, бусты опыта и паки карточек на отдельных страницах.",
     "ranks": "Ранги можно получить бесплатно за привязку Steam (/dota connect) или купить. "
              "При покупке выше текущего ранга списывается только разница, "
              "старый ранг снимается.",
+    "cards": "Купленные паки лежат в запасе: открывайте их командой /cards open (покажет, сколько осталось). "
+             "Чем больше паков в одной покупке, тем больше скидка.",
     "boosts": "Бусты не складываются: действует один множитель. Буст сервера публично объявляется в канале.",
 }
 

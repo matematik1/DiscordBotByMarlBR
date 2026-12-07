@@ -3,12 +3,12 @@ import disnake
 from disnake.ext import commands, tasks
 
 from . import auction, auction_ui, storage, trade as trade_mod
-from utils.config import CARD_CRAFT_COST
+from utils.config import CARD_BULK_MAX_QTY, CARD_CRAFT_COST
 from .data import CARDS, CATALOG, RARITIES, RARITY_EMOJI, RARITY_RU, rarity_rank
 from utils.economy.currency import fmt_money
 from utils.event.dle.game import find_hero
 from .helpers import (
-    CardReply, build_collection, build_info_embed, build_profile_embed, build_top_embed, craft, open_daily, open_pack, play_open_animation, show_card,
+    CardReply, build_collection, buy_packs, foil_sell_price, sell_foil, build_info_embed, build_profile_embed, build_top_embed, craft, open_daily, open_pack, play_open_animation, show_card,
 )
 from .views import CollectionView, ResultView, SellView, sell_prompt
 
@@ -78,6 +78,22 @@ async def _own_card_autocomplete(inter: disnake.ApplicationCommandInteraction, q
     query = query.lower()
     cards = sorted((CARDS[h] for h in owned if query in CARDS[h].name.lower()), key=lambda c: (-rarity_rank(c.rarity), c.name))
     return {f"{RARITY_EMOJI[c.rarity]} {c.name} (x{owned[c.hero_id]})": str(c.hero_id) for c in cards[:25]}
+
+
+async def _dup_card_autocomplete(inter: disnake.ApplicationCommandInteraction, query: str) -> dict[str, str]:
+    """Підказки для крафту: картки, у яких є зайві копії."""
+    owned = storage.get_collection(inter.author.id)
+    query = query.lower()
+    cards = [CARDS[h] for h, n in owned.items() if n > 1 and CARDS[h].rarity in CARD_CRAFT_COST and query in CARDS[h].name.lower()]
+    return {f"{RARITY_EMOJI[c.rarity]} {c.name} (лишних: {owned[c.hero_id] - 1})": str(c.hero_id) for c in cards[:25]}
+
+
+async def _foil_autocomplete(inter: disnake.ApplicationCommandInteraction, query: str) -> dict[str, str]:
+    """Підказки для продажу: ваші foil-картки з ціною."""
+    foils = storage.get_foils(inter.author.id)
+    query = query.lower()
+    cards = sorted((CARDS[h] for h in foils if query in CARDS[h].name.lower()), key=lambda c: (-rarity_rank(c.rarity), c.name))
+    return {f"✨ {c.name} · {foil_sell_price(c.rarity)} монет (x{foils[c.hero_id]})": str(c.hero_id) for c in cards[:25]}
 
 
 async def _any_card_autocomplete(inter: disnake.ApplicationCommandInteraction, query: str) -> dict[str, str]:
@@ -191,13 +207,39 @@ class CardsCog(commands.Cog):
         self,
         inter: disnake.ApplicationCommandInteraction,
         rarity: str = commands.Param(choices={RARITY_RU[r]: r for r in CARD_CRAFT_COST}, description="Из какой редкости"),
+        card: str = commands.Param(default=None, autocomplete=_dup_card_autocomplete,
+                                   description="Копии одной карточки: шанс foil выше (необязательно)"),
     ):
+        hero_id = _resolve_card(card) if card else None
+        if card and (hero_id not in CARDS or CARDS[hero_id].rarity != rarity):
+            await inter.response.send_message("❌ Эта карточка другой редкости или не найдена.", ephemeral=True)
+            return
         await inter.response.defer()
-        reply = await craft(inter.author, rarity)
+        reply = await craft(inter.author, rarity, hero_id)
         if reply.text:
             await inter.edit_original_response(content=reply.text)
         else:
             await inter.edit_original_response(embed=reply.embed, file=reply.file)
+
+    @cards.sub_command(name="buy", description="Купить паки в запас (скидка за количество)")
+    async def buy(
+        self,
+        inter: disnake.ApplicationCommandInteraction,
+        quantity: int = commands.Param(ge=1, le=CARD_BULK_MAX_QTY, description="Сколько паков"),
+        pack: str = commands.Param(default="standard", choices={"Обычный": "standard", "Премиум": "premium"}),
+    ):
+        text = buy_packs(inter.author, pack, quantity)
+        await inter.response.send_message(text, ephemeral=text.startswith("❌"))
+
+    @cards.sub_command(name="sellfoil", description="Продать свою foil-карточку (даже если она одна)")
+    async def sellfoil(
+        self,
+        inter: disnake.ApplicationCommandInteraction,
+        card: str = commands.Param(description="Foil-карточка", autocomplete=_foil_autocomplete),
+    ):
+        hero_id = _resolve_card(card)
+        text = sell_foil(inter.author, hero_id) if hero_id in CARDS else "❌ Выберите карточку из списка."
+        await inter.response.send_message(text, ephemeral=text.startswith("❌"))
 
     @cards.sub_command(name="trade", description="Предложить обмен карточками 1 на 1")
     async def trade(
@@ -206,6 +248,7 @@ class CardsCog(commands.Cog):
         user: disnake.Member = commands.Param(description="С кем меняетесь"),
         give: str = commands.Param(description="Ваша карточка", autocomplete=_own_card_autocomplete),
         want: str = commands.Param(description="Карточка собеседника", autocomplete=_any_card_autocomplete),
+        coins: int = commands.Param(default=0, ge=0, description="Доплата монетами от вас (необязательно)"),
     ):
         give_id, want_id = _resolve_card(give), _resolve_card(want)
         if give_id is None or want_id is None or give_id not in CARDS or want_id not in CARDS:
@@ -214,11 +257,11 @@ class CardsCog(commands.Cog):
         if user.bot:
             await inter.response.send_message("❌ С ботами меняться нельзя.", ephemeral=True)
             return
-        error = trade_mod.validate_offer(inter.author.id, user.id, give_id, want_id)
+        error = trade_mod.validate_offer(inter.author.id, user.id, give_id, want_id, coins)
         if error:
             await inter.response.send_message(error, ephemeral=True)
             return
-        view = trade_mod.TradeView(inter.author, user, give_id, want_id)
+        view = trade_mod.TradeView(inter.author, user, give_id, want_id, coins)
         await inter.response.send_message(user.mention, embed=view.embed(), view=view)
         view.message = await inter.original_response()
 
@@ -340,7 +383,7 @@ class CardsCog(commands.Cog):
         """Довідка по картках: !cards"""
         await ctx.send(embed=build_info_embed(ctx.author.id))
 
-    @cards_prefix.command(name="open", aliases=["buy"])
+    @cards_prefix.command(name="open")
     async def open_prefix(self, ctx: commands.Context, pack: str = "standard"):
         """Купити й відкрити пак: !cards open [premium]"""
         async with ctx.typing():
@@ -413,6 +456,11 @@ class CardsCog(commands.Cog):
         await ctx.send(text)
         if before and not text.startswith("❌"):
             await auction_ui.refresh_lot_message(self.bot, before, closed_text="Лот снят продавцом.")
+
+    @cards_prefix.command(name="buy")
+    async def buy_prefix(self, ctx: commands.Context, quantity: int, pack: str = "standard"):
+        """Купити паки в запас: !cards buy <кількість> [premium]"""
+        await ctx.send(buy_packs(ctx.author, "premium" if pack.lower().startswith("prem") else "standard", quantity))
 
     @cards_prefix.command(name="profile")
     async def profile_prefix(self, ctx: commands.Context):

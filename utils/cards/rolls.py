@@ -3,17 +3,17 @@ import random
 from datetime import date
 
 from utils.config import (
-    CARD_EVENTS, CARD_FEATURED_CHANCE, CARD_FOIL_CHANCE, CARD_PITY, CARD_PREMIUM_EPIC_MULT,
+    CARD_EVENTS, CARD_FEATURED_CHANCE, CARD_FOIL_CHANCE, CARD_FOIL_FEATURED_CHANCE, CARD_PITY, CARD_PREMIUM_EPIC_MULT,
     CARD_PREMIUM_MIN_RARITY, CARD_RARITY_WEIGHTS,
 )
 from utils.event.dle.storage import current_date
 from . import storage
-from .data import CARDS_BY_RARITY, RARITIES, Card, rarity_rank
+from .data import CARDS_BY_RARITY, CATALOG, RARITIES, Card, rarity_rank
 
 
 def featured_hero(today: date | None = None) -> Card | None:
-    """Герой тижня: щопонеділка наступний міфічний герой за алфавітом (стабільно для всіх)."""
-    pool = sorted(CARDS_BY_RARITY["mythic"], key=lambda c: c.name)
+    """Герой тижня: щопонеділка наступна картка за алфавітом, будь-яка крім легендарних (стабільно для всіх)."""
+    pool = sorted((c for c in CATALOG if c.rarity != "legendary"), key=lambda c: c.name)
     if not pool:
         return None
     year, week, _ = (today or date.fromisoformat(current_date())).isocalendar()
@@ -59,6 +59,7 @@ def roll_pack(user_id: int, count: int, premium: bool = False) -> list[tuple[Car
             card = featured
         else:
             card = _pick(base_rank, premium)
+        foil_chance = CARD_FOIL_FEATURED_CHANCE if featured and card.hero_id == featured.hero_id else CARD_FOIL_CHANCE
         rank = rarity_rank(card.rarity)
         if rank >= rarity_rank("epic"):
             pity["epic"] = 0
@@ -66,6 +67,6 @@ def roll_pack(user_id: int, count: int, premium: bool = False) -> list[tuple[Car
             pity["mythic"] = 0
         if card.rarity == "legendary":
             pity["legendary"] = 0
-        result.append((card, random.random() * 100 < CARD_FOIL_CHANCE))
+        result.append((card, random.random() * 100 < foil_chance))
     storage.set_pity(user_id, pity)
     return result

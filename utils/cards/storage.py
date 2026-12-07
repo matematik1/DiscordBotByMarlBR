@@ -8,7 +8,8 @@
         "last_daily": "2026-12-07",     # дата останнього безкоштовного паку (Київ)
         "streak": {"count": 3, "last": "2026-12-07"},   # стрік щоденних карток
         "pity": {"epic": 4, "mythic": 40, "legendary": 40},   # карток від останньої випавшої рідкості
-        "claimed": ["pct_25", "set_common"]             # вже отримані бонуси колекції
+        "claimed": ["pct_25", "set_common"],            # вже отримані бонуси колекції
+        "packs": {"standard": 10, "premium": 2}         # куплені, але ще не відкриті паки
     }
 }
 """
@@ -114,22 +115,27 @@ def add_claimed(user_id: int, key: str) -> None:
     _set_field(user_id, "claimed", sorted(claimed))
 
 
-def all_collections() -> dict[int, set[int]]:
-    """Унікальні картки всіх гравців (для рейтингу): {discord_id: {hero_id}}."""
+def all_collections() -> dict[int, tuple[set[int], set[int]]]:
+    """Колекції всіх гравців для рейтингу: {discord_id: (унікальні картки, унікальні foil)}."""
     result = {}
     for uid, user in _load().items():
-        ids = {int(h) for h, n in {**user.get("cards", {}), **user.get("foil", {})}.items() if int(n) > 0 and int(h) in CARDS}
-        if ids:
-            result[int(uid)] = ids
+        normal = {int(h) for h, n in user.get("cards", {}).items() if int(n) > 0 and int(h) in CARDS}
+        foil = {int(h) for h, n in user.get("foil", {}).items() if int(n) > 0 and int(h) in CARDS}
+        if normal or foil:
+            result[int(uid)] = (normal | foil, foil)
     return result
 
 
-def take_duplicates(user_id: int, rarity: str, need: int) -> bool:
-    """Забирає `need` зайвих звичайних копій картки заданої рідкості (по одній копії кожної лишається). False, якщо замало."""
+def take_duplicates(user_id: int, rarity: str, need: int, hero_id: int | None = None) -> bool:
+    """Забирає `need` зайвих звичайних копій заданої рідкості (по одній копії кожної лишається).
+
+    Якщо вказано hero_id, беруться копії лише цієї картки. False, якщо замало.
+    """
     import random
     data = _load()
     cards = data.get(str(user_id), {}).get("cards", {})
-    extras = [k for k, n in cards.items() if int(k) in CARDS and CARDS[int(k)].rarity == rarity for _ in range(n - 1)]
+    extras = [k for k, n in cards.items() if int(k) in CARDS and CARDS[int(k)].rarity == rarity
+              and (hero_id is None or int(k) == hero_id) for _ in range(n - 1)]
     if len(extras) < need:
         return False
     for key in random.sample(extras, need):
@@ -192,5 +198,38 @@ def remove_card(user_id: int, hero_id: int) -> bool:
     if cards.get(str(hero_id), 0) < 1:
         return False
     cards[str(hero_id)] -= 1
+    _save(data)
+    return True
+
+
+def get_packs(user_id: int) -> dict[str, int]:
+    """Паки в інвентарі: {"standard": n, "premium": n}."""
+    packs = _field(user_id, "packs", {})
+    return {k: int(packs.get(k, 0)) for k in ("standard", "premium")}
+
+
+def add_packs(user_id: int, kind: str, count: int) -> None:
+    packs = get_packs(user_id)
+    packs[kind] += count
+    _set_field(user_id, "packs", packs)
+
+
+def use_pack(user_id: int, kind: str) -> bool:
+    """Витрачає один пак з інвентаря. False, якщо паків немає."""
+    packs = get_packs(user_id)
+    if packs[kind] < 1:
+        return False
+    packs[kind] -= 1
+    _set_field(user_id, "packs", packs)
+    return True
+
+
+def remove_foil(user_id: int, hero_id: int) -> bool:
+    """Забирає одну foil-копію (продаж). False, якщо її немає."""
+    data = _load()
+    foils = data.get(str(user_id), {}).get("foil", {})
+    if foils.get(str(hero_id), 0) < 1:
+        return False
+    foils[str(hero_id)] -= 1
     _save(data)
     return True
