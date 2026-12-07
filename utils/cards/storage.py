@@ -81,3 +81,14 @@ def set_last_daily(user_id: int, date: str) -> None:
     data.setdefault(str(user_id), {}).setdefault("cards", {})
     data[str(user_id)]["last_daily"] = date
     _save(data)
+
+
+def remove_card(user_id: int, hero_id: int) -> bool:
+    """Забирає одну копію картки (для виставлення на аукціон). False, якщо картки немає."""
+    data = _load()
+    cards = data.get(str(user_id), {}).get("cards", {})
+    if cards.get(str(hero_id), 0) < 1:
+        return False
+    cards[str(hero_id)] -= 1
+    _save(data)
+    return True

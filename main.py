@@ -103,7 +103,7 @@ async def help_command(ctx: commands.Context):
             "• `!shop` или `/shop` — магазин: роли, опрос, буст опыта, смена ника\n"
             "• `!pay @user <сумма>` или `/pay` — перевести монеты\n"
             "• `!dle` или `/dle` — угадай героя дня и получи монеты\n"
-            "• `!cards` или `/cards` — карточки героев: `open` (пак), `daily` (бесплатно раз в сутки), "
+            "• `!cards` или `/cards` — карточки героев: `open` (пак), `daily` (бесплатно раз в сутки), `auction` (аукцион), "
             "`list`/`collection`, `view`, `sell` (продать дубликаты)"
         ),
         inline=False

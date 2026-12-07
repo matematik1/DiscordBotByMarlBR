@@ -8,20 +8,19 @@ from utils.config import CARD_RARITY_WEIGHTS, HEROES_GIF_DIR, HERO_NAME_OVERRIDE
 from utils.event.dle.helpers import HeroInfo
 
 # Рідкості від найнижчої до найвищої: назва, колір (RGB) для картки та емодзі
-RARITIES = ("common", "rare", "epic", "legendary")
-RARITY_RU = {"common": "Обычная", "rare": "Редкая", "epic": "Эпическая", "legendary": "Легендарная"}
-RARITY_EN = {"common": "COMMON", "rare": "RARE", "epic": "EPIC", "legendary": "LEGENDARY"}
+RARITIES = ("common", "rare", "epic", "legendary", "mythic")
+RARITY_RU = {"common": "Обычная", "rare": "Редкая", "epic": "Эпическая", "legendary": "Легендарная", "mythic": "Мифическая"}
+RARITY_EN = {"common": "COMMON", "rare": "RARE", "epic": "EPIC", "legendary": "LEGENDARY", "mythic": "MYTHIC"}
 RARITY_COLOR = {
     "common": (160, 170, 180), "rare": (70, 140, 255),
-    "epic": (170, 80, 255), "legendary": (255, 190, 40),
+    "epic": (170, 80, 255), "legendary": (255, 190, 40), "mythic": (255, 60, 100),
 }
-RARITY_EMOJI = {"common": "⚪", "rare": "🔵", "epic": "🟣", "legendary": "🟡"}
+RARITY_EMOJI = {"common": "⚪", "rare": "🔵", "epic": "🟣", "legendary": "🟡", "mythic": "🔴"}
 
-# Легендарні картки: найвпізнаваніші герої (решта: Easy = обычная, Medium = редкая, Hard = эпическая)
-LEGENDARY_HEROES = {
-    "Anti-Mage", "Axe", "Crystal Maiden", "Invoker", "Juggernaut",
-    "Phantom Assassin", "Pudge", "Shadow Fiend", "Techies", "Earthshaker",
-}
+# Легендарні й міфічні картки: найвпізнаваніші герої (решта: Easy = обычная, Medium = редкая, Hard = эпическая)
+LEGENDARY_HEROES = {"Axe", "Crystal Maiden", "Juggernaut", "Phantom Assassin", "Earthshaker"}
+# Міфічні: шанс 0.01%, ціна ~10000 монет
+MYTHIC_HEROES = {"Anti-Mage", "Invoker", "Pudge", "Shadow Fiend", "Techies"}
 _RARITY_BY_COMPLEXITY = {"Easy": "common", "Medium": "rare", "Hard": "epic"}
 
 # Імена файлів з арту, які не збігаються з назвою героя в HeroInfo
@@ -65,8 +64,12 @@ def _build_cards() -> dict[int, Card]:
         art = arts.get(_norm(hero["championName"]))
         if art is None:
             continue  # без картинки картку не робимо
-        rarity = "legendary" if hero["championName"] in LEGENDARY_HEROES \
-            else _RARITY_BY_COMPLEXITY.get(hero["complexity"], "rare")
+        if hero["championName"] in MYTHIC_HEROES:
+            rarity = "mythic"
+        elif hero["championName"] in LEGENDARY_HEROES:
+            rarity = "legendary"
+        else:
+            rarity = _RARITY_BY_COMPLEXITY.get(hero["complexity"], "rare")
         cards[hero["heroId"]] = Card(hero["heroId"], hero["championName"], rarity, hero["attribute"], art)
     return cards
 

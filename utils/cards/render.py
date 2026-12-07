@@ -4,7 +4,7 @@ from functools import lru_cache
 
 from PIL import Image, ImageDraw, ImageFont
 
-from .data import RARITY_COLOR, RARITY_EN, Card
+from .data import RARITIES, RARITY_COLOR, RARITY_EN, Card
 
 CARD_W, CARD_H = 300, 420
 GAP = 16
@@ -47,7 +47,7 @@ def _text_centered(draw: ImageDraw.ImageDraw, y: int, text: str, font, fill, wid
 def render_card(card: Card, count: int = 0) -> Image.Image:
     """Картка героя: рамка і фон за кольором рідкості, арт, назва та зірки."""
     color = RARITY_COLOR[card.rarity]
-    stars = ("common", "rare", "epic", "legendary").index(card.rarity) + 1
+    stars = RARITIES.index(card.rarity) + 1
 
     img = Image.new("RGBA", (CARD_W, CARD_H), color + (255,))
     draw = ImageDraw.Draw(img)
@@ -71,7 +71,7 @@ def render_card(card: Card, count: int = 0) -> Image.Image:
     # Назва, атрибут і зірки
     _text_centered(draw, 336, card.name, _font(28), (255, 255, 255))
     _text_centered(draw, 366, card.attribute.upper(), _font(16), _mix(color, (255, 255, 255), 0.4))
-    _text_centered(draw, 394, "★" * stars + "☆" * (4 - stars), _font(20), color)
+    _text_centered(draw, 394, "★" * stars + "☆" * (5 - stars), _font(20), color)
     if count > 1:
         draw.rounded_rectangle((CARD_W - 62, 18, CARD_W - 20, 46), radius=8, fill=(0, 0, 0, 200))
         draw.text((CARD_W - 41, 32), f"x{count}", font=_font(18), fill=(255, 255, 255), anchor="mm")

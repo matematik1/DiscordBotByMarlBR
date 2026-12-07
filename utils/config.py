@@ -49,8 +49,15 @@ DLE_MIN_XP = 100
 CARD_PACK_PRICE = 500         # ціна паку (до знижки для верифікованих)
 CARD_PACK_SIZE = 3            # скільки карток у паці
 CARD_DAILY_COUNT = 1          # скільки карток дає безкоштовний щоденний пак
-CARD_RARITY_WEIGHTS = {"common": 60, "rare": 25, "epic": 11, "legendary": 4}   # шанси, %
-CARD_SELL_PRICES = {"common": 50, "rare": 150, "epic": 400, "legendary": 1000}  # ціна за один дублікат
+CARD_RARITY_WEIGHTS = {"common": 60, "rare": 25, "epic": 11, "legendary": 4, "mythic": 0.01}   # шанси, %
+CARD_SELL_PRICES = {"common": 50, "rare": 150, "epic": 400, "legendary": 1000, "mythic": 10000}  # ціна за один дублікат
+
+# Аукціон карток: ставки резервуються одразу, лот закривається за часом, комісія береться з продавця
+AUCTION_DURATION_HOURS = 24
+AUCTION_COMMISSION_PERCENT = 5
+AUCTION_MIN_STEP_PERCENT = 5   # мінімальний крок ставки, % від поточної
+AUCTION_MIN_RARITY = "legendary"   # виставляти можна цю рідкість і вище
+AUCTION_MAX_PER_USER = 3           # скільки активних лотів одночасно
 
 # Монети за текстові повідомлення: від 0 до 2 за повідомлення від 10 символів.
 # Є окремий кулдаун і добовий ліміт, щоб це не ламало економіку.
