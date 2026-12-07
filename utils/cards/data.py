@@ -1,6 +1,7 @@
 """Дані карток: список героїв з картинками, рідкості та вибір випадкових карток."""
 import os
 import random
+import zlib
 import re
 from dataclasses import dataclass
 
@@ -64,9 +65,9 @@ def _norm(text: str) -> str:
     return re.sub(r"[^a-z0-9]", "", text.lower())
 
 
-def _art_by_hero_name() -> dict[str, str]:
-    """Звʼязує назву героя (нормалізовану) із шляхом до його картинки в HEROES_GIF_DIR."""
-    result: dict[str, str] = {}
+def _art_by_hero_name() -> dict[str, tuple[str, str]]:
+    """Звʼязує назву героя (нормалізовану) з (назва, шлях до картинки) у HEROES_GIF_DIR."""
+    result: dict[str, tuple[str, str]] = {}
     if not os.path.isdir(HEROES_GIF_DIR):
         return result
     prefix = "npc_dota_hero_"
@@ -75,20 +76,21 @@ def _art_by_hero_name() -> dict[str, str]:
             continue
         key = filename[:-4].removeprefix(prefix)
         name = _GIF_ALIASES.get(key) or HERO_NAME_OVERRIDES.get(key, key.replace("_", " ").title())
-        result[_norm(name)] = os.path.join(HEROES_GIF_DIR, filename)
+        result[_norm(name)] = (name, os.path.join(HEROES_GIF_DIR, filename))
     return result
 
 
 def _build_cards() -> dict[int, Card]:
     arts = _art_by_hero_name()
     heroes = [h for h in HeroInfo if _norm(h["championName"]) in arts]  # без картинки картку не робимо
+    known = {_norm(h["championName"]) for h in HeroInfo}
     cards: dict[int, Card] = {}
     rest = []
     for hero in heroes:
         name = hero["championName"]
         rarity = "legendary" if name in LEGENDARY_HEROES else "mythic" if name in MYTHIC_HEROES else None
         if rarity:
-            cards[hero["heroId"]] = Card(hero["heroId"], name, rarity, hero["attribute"], arts[_norm(name)])
+            cards[hero["heroId"]] = Card(hero["heroId"], name, rarity, hero["attribute"], arts[_norm(name)][1])
         else:
             rest.append(hero)
     # Решта за складністю (Hard першими), далі за назвою: перші 20 epic, наступні 30 rare, інші common
@@ -97,7 +99,13 @@ def _build_cards() -> dict[int, Card]:
     for i, hero in enumerate(rest):
         rarity = "epic" if i < epic_n else "rare" if i < epic_n + rare_n else "common"
         cards[hero["heroId"]] = Card(hero["heroId"], hero["championName"], rarity, hero["attribute"],
-                                     arts[_norm(hero["championName"])])
+                                     arts[_norm(hero["championName"])][1])
+    # Нові герої, яких ще немає в списку DLE (HeroInfo), але є GIF: автоматично стають common.
+    # id стабільний (за назвою), атрибут невідомий, тому Universal.
+    for key, (name, path) in sorted(arts.items()):
+        if key not in known:
+            hero_id = 10000 + zlib.crc32(key.encode()) % 100000
+            cards[hero_id] = Card(hero_id, name, "common", "Universal", path)
     # Варіанти (дитячий Пудж, Персона ЦМ): тільки якщо додано арт
     for variant in VARIANTS:
         path = os.path.join(CARD_VARIANT_DIR, variant["file"])

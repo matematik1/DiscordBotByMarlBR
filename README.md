@@ -107,13 +107,13 @@ VERIFIED_DISCOUNT_PERCENT = 10
 
 | Рідкість | Героїв | Шанс | Продаж |
 | :--- | :--- | :--- | :--- |
-| Обычная | 40 | 58% | 50 |
-| Редкая | 30 | 26% | 150 |
-| Эпическая | 20 | 11% | 400 |
-| Мифическая | 20 | 4.99% | 1000 |
+| Обычная | 43 | 65.49% | 50 |
+| Редкая | 30 | 25% | 150 |
+| Эпическая | 20 | 8% | 400 |
+| Мифическая | 20 | 1.5% | 1000 |
 | Легендарная | 16 | 0.01% | 10000 |
 
-Легендарні: Pudge, Crystal Maiden, Terrorblade, Anti-Mage, Invoker, Shadow Fiend, Juggernaut, Phantom Assassin, Techies, Faceless Void, Spectre, Storm Spirit, Rubick, Lina, Sven, Axe. Списки легендарних і міфічних задаються в `utils/cards/data.py` (`LEGENDARY_HEROES`, `MYTHIC_HEROES`), решту героїв бот ділить за складністю: Hard = epic, далі rare, найпростіші common.
+Легендарні: Pudge, Crystal Maiden, Terrorblade, Anti-Mage, Invoker, Shadow Fiend, Juggernaut, Phantom Assassin, Techies, Faceless Void, Spectre, Storm Spirit, Rubick, Lina, Sven, Axe. Списки легендарних і міфічних задаються в `utils/cards/data.py` (`LEGENDARY_HEROES`, `MYTHIC_HEROES`), Нові герої, для яких є GIF у `video/heroes`, але яких ще немає у списку DLE (зараз Armadillo, Largo, Sylph), автоматично стають common. Решту героїв бот ділить за складністю: Hard = epic, далі rare, найпростіші common.
 
 **Варіанти героїв:** Baby Pudge і Persona Crystal Maiden з'являться як окремі легендарні картки, коли в `assets/cards/variants/` буде їхній арт (див. README в цій теці).
 

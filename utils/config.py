@@ -49,7 +49,7 @@ DLE_MIN_XP = 100
 CARD_PACK_PRICE = 500         # ціна паку (до знижки для верифікованих)
 CARD_PACK_SIZE = 3            # скільки карток у паці
 CARD_DAILY_COUNT = 1          # скільки карток дає безкоштовний щоденний пак
-CARD_RARITY_WEIGHTS = {"common": 58, "rare": 26, "epic": 11, "mythic": 4.99, "legendary": 0.01}   # шанси, %
+CARD_RARITY_WEIGHTS = {"common": 65.49, "rare": 25, "epic": 8, "mythic": 1.5, "legendary": 0.01}   # шанси, %
 CARD_SELL_PRICES = {"common": 50, "rare": 150, "epic": 400, "mythic": 1000, "legendary": 10000}  # ціна за один дублікат
 
 # Готова анімація відкриття паку (зроблена в зовнішній програмі). Файли: <CARD_ANIMATION_DIR>/<рідкість>.gif|mp4|webm|mov,
