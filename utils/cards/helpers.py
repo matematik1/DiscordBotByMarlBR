@@ -26,6 +26,8 @@ class CardReply:
     embed: disnake.Embed | None = None
     file: disnake.File | None = None
     ephemeral: bool = False
+    cards: list | None = None        # картки паку (для анімації відкриття)
+    lines: list | None = None        # рядки опису карток у порядку паку
 
 
 def _error(text: str) -> CardReply:
@@ -37,7 +39,7 @@ def _sorted_cards(ids) -> list[Card]:
     return sorted((CARDS[i] for i in ids), key=lambda c: (-rarity_rank(c.rarity), c.name))
 
 
-def _pack_embed(title: str, cards: list[Card], is_new: dict[int, bool], user_id: int) -> CardReply:
+def _pack_embed(title: str, cards: list[Card], is_new: dict[int, bool], user_id: int) -> tuple[disnake.Embed, list[str]]:
     lines = []
     for card in cards:
         mark = "🆕 новая" if is_new.get(card.hero_id) else "дубликат"
@@ -47,7 +49,7 @@ def _pack_embed(title: str, cards: list[Card], is_new: dict[int, bool], user_id:
     embed = disnake.Embed(title=title, description="\n".join(lines), color=disnake.Color.from_rgb(*RARITY_COLOR[best.rarity]))
     embed.set_image(url="attachment://pack.png")
     embed.set_footer(text=f"Коллекция: {len(storage.get_collection(user_id))}/{len(CARDS)} · Баланс: {fmt_plain(get_balance(user_id))}")
-    return embed
+    return embed, lines
 
 
 async def _grant(user_id: int, count: int, title: str) -> CardReply:
@@ -55,8 +57,59 @@ async def _grant(user_id: int, count: int, title: str) -> CardReply:
     cards = [roll_card() for _ in range(count)]
     is_new = storage.add_cards(user_id, [c.hero_id for c in cards])
     image = await asyncio.to_thread(pack_png, cards)
-    embed = _pack_embed(title, cards, is_new, user_id)
-    return CardReply(embed=embed, file=disnake.File(image, filename="pack.png"))
+    embed, lines = _pack_embed(title, cards, is_new, user_id)
+    return CardReply(embed=embed, file=disnake.File(image, filename="pack.png"), cards=cards, lines=lines)
+
+
+# ---------- Анімація відкриття ----------
+# Discord не грає свої анімації, тому "анімація" це послідовні редагування одного повідомлення.
+# Пауза між редагуваннями ≥ 1 с, щоб не впиратися в ліміти Discord на редагування.
+FRAME_DELAY = 1.1
+
+
+def _frame(title: str, text: str, color: disnake.Color) -> disnake.Embed:
+    return disnake.Embed(title=title, description=text, color=color)
+
+
+async def play_open_animation(edit, reply: CardReply, title: str) -> None:
+    """Анімація паку через edit(**kwargs): запечатаний пак, струс, спалах, розкриття карток по черзі.
+
+    Для легендарних і міфічних карток спалах довший, з особливим текстом.
+    Фінальне редагування додає картинку з усіма картками.
+    """
+    cards, lines = reply.cards, reply.lines
+    best = max(cards, key=lambda c: rarity_rank(c.rarity))
+    color = disnake.Color.from_rgb(*RARITY_COLOR[best.rarity])
+    frames: list[disnake.Embed] = [
+        _frame(title, "📦 Запечатанный пак...", disnake.Color.dark_grey()),
+        _frame(title, "📦 〰️ Пак трясётся...", disnake.Color.dark_grey()),
+        _frame(title, "📦💫 〰️〰️ Что-то происходит!", disnake.Color.light_grey()),
+    ]
+    if best.rarity == "mythic":
+        frames += [
+            _frame(title, "🌌 Небо темнеет...", disnake.Color.dark_red()),
+            _frame(title, "🔴🔴🔴 **МИФИЧЕСКАЯ КАРТОЧКА!!!** 🔴🔴🔴", color),
+        ]
+    elif best.rarity == "legendary":
+        frames += [_frame(title, "🟡✨ **ЛЕГЕНДАРНАЯ КАРТОЧКА!** ✨🟡", color)]
+    else:
+        frames += [_frame(title, f"{RARITY_EMOJI[best.rarity]} Вспышка! Лучшая находка: **{RARITY_RU[best.rarity]}**", color)]
+
+    # Розкриваємо від простіших до найкращої (інтрига), але рядки лишаються в порядку паку
+    order = sorted(range(len(cards)), key=lambda i: rarity_rank(cards[i].rarity))
+    shown: set[int] = set()
+    for i in order:
+        shown.add(i)
+        text = "\n".join(lines[j] if j in shown else "❔ ???" for j in range(len(cards)))
+        frames.append(_frame(title, text, color))
+
+    try:
+        for frame in frames:
+            await edit(embed=frame)
+            await asyncio.sleep(FRAME_DELAY)
+    except disnake.HTTPException:
+        pass  # якщо анімація зламалась (ліміти, видалене повідомлення), просто покажемо результат
+    await edit(embed=reply.embed, file=reply.file)
 
 
 async def open_pack(member: disnake.Member) -> CardReply:

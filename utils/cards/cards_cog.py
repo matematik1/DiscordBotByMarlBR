@@ -6,7 +6,7 @@ from . import auction
 from .data import RARITIES, RARITY_RU
 from utils.event.dle.game import find_hero
 from .helpers import (
-    CardReply, build_collection_embed, build_info_embed, open_daily, open_pack, show_card,
+    CardReply, build_collection_embed, build_info_embed, open_daily, open_pack, play_open_animation, show_card,
 )
 from .views import CollectionView, SellView, sell_prompt
 
@@ -20,6 +20,24 @@ async def _send(target, reply: CardReply, slash: bool) -> None:
         await target.followup.send(reply.text, ephemeral=reply.ephemeral, **kwargs)
     else:
         await target.send(reply.text, **kwargs)
+
+
+async def _show_slash(inter: disnake.ApplicationCommandInteraction, reply: CardReply) -> None:
+    """Слеш-відповідь: помилка текстом або анімація відкриття (редагування відкладеної відповіді)."""
+    if reply.text:
+        await inter.edit_original_response(content=reply.text)
+    else:
+        await play_open_animation(lambda **kw: inter.edit_original_response(**kw), reply, reply.embed.title)
+
+
+async def _show_prefix(ctx: commands.Context, reply: CardReply) -> None:
+    """Префіксна відповідь: анімація редагуванням одного повідомлення."""
+    if reply.text:
+        await ctx.send(reply.text)
+        return
+    message = await ctx.send(embed=disnake.Embed(title=reply.embed.title, description="📦 Запечатанный пак...",
+                                                 color=disnake.Color.dark_grey()))
+    await play_open_animation(lambda **kw: message.edit(**kw), reply, reply.embed.title)
 
 
 async def _collection(target, member: disnake.Member, viewer_id: int, slash: bool) -> None:
@@ -88,19 +106,13 @@ class CardsCog(commands.Cog):
     async def open(self, inter: disnake.ApplicationCommandInteraction):
         await inter.response.defer()  # генерація картинки може тривати кілька секунд
         reply = await open_pack(inter.author)
-        if reply.text:
-            await inter.edit_original_response(content=reply.text)
-        else:
-            await inter.edit_original_response(embed=reply.embed, file=reply.file)
+        await _show_slash(inter, reply)
 
     @cards.sub_command(name="daily", description="Бесплатная карточка раз в сутки")
     async def daily(self, inter: disnake.ApplicationCommandInteraction):
         await inter.response.defer()
         reply = await open_daily(inter.author)
-        if reply.text:
-            await inter.edit_original_response(content=reply.text)
-        else:
-            await inter.edit_original_response(embed=reply.embed, file=reply.file)
+        await _show_slash(inter, reply)
 
     @cards.sub_command(name="collection", description="Показать коллекцию карточек")
     async def collection(
@@ -194,14 +206,14 @@ class CardsCog(commands.Cog):
         """Купити й відкрити пак: !cards open"""
         async with ctx.typing():
             reply = await open_pack(ctx.author)
-        await _send(ctx, reply, slash=False)
+        await _show_prefix(ctx, reply)
 
     @cards_prefix.command(name="daily")
     async def daily_prefix(self, ctx: commands.Context):
         """Безкоштовна щоденна картка: !cards daily"""
         async with ctx.typing():
             reply = await open_daily(ctx.author)
-        await _send(ctx, reply, slash=False)
+        await _show_prefix(ctx, reply)
 
     @cards_prefix.command(name="list", aliases=["collection", "inv"])
     async def list_prefix(self, ctx: commands.Context, member: disnake.Member = None):
