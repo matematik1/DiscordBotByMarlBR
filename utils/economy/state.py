@@ -3,6 +3,7 @@
 Структура:
 {
     "boosts": {"<discord_id>": <unix-час закінчення>},
+    "server_boost": <unix-час закінчення бустера для всього сервера>,
     "role_expiry": [{"user_id": 1, "guild_id": 2, "role_id": 3, "expires": <unix-час>}]
 }
 """
@@ -17,14 +18,15 @@ SHOP_STATE_FILE = os.path.join("data", "shop.json")
 
 def _load() -> dict:
     os.makedirs("data", exist_ok=True)
-    if not os.path.exists(SHOP_STATE_FILE):
-        return {"boosts": {}, "role_expiry": []}
-    try:
-        with open(SHOP_STATE_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, json.JSONDecodeError):
-        data = {}
+    data = {}
+    if os.path.exists(SHOP_STATE_FILE):
+        try:
+            with open(SHOP_STATE_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, json.JSONDecodeError):
+            data = {}
     data.setdefault("boosts", {})
+    data.setdefault("server_boost", 0)
     data.setdefault("role_expiry", [])
     return data
 
@@ -51,9 +53,27 @@ def add_boost(user_id: int, hours: int) -> float:
     return data["boosts"][str(user_id)]
 
 
+def get_server_boost_expiry() -> float | None:
+    """Unix-час закінчення бустера для всього сервера або None."""
+    expires = _load()["server_boost"]
+    return expires if expires and expires > time.time() else None
+
+
+def add_server_boost(hours: int) -> float:
+    """Активує (або продовжує) бустер для всього сервера. Повертає час закінчення."""
+    data = _load()
+    data["server_boost"] = max(time.time(), data["server_boost"] or 0) + hours * 3600
+    _save(data)
+    return data["server_boost"]
+
+
 def xp_multiplier(user_id: int) -> int:
-    """Множник XP для гравця: бустер, якщо активний, інакше 1."""
-    return XP_BOOST_MULTIPLIER if get_boost_expiry(user_id) else 1
+    """Множник XP: бустер (особистий або серверний), якщо активний, інакше 1.
+
+    Бустери не множаться між собою: діє найбільший один множник.
+    """
+    active = get_boost_expiry(user_id) or get_server_boost_expiry()
+    return XP_BOOST_MULTIPLIER if active else 1
 
 
 # ---------- Тимчасові ролі ----------

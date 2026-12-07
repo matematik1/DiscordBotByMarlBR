@@ -5,13 +5,13 @@ from datetime import timedelta
 import disnake
 
 from utils.config import (
-    NICKNAME_PRICE, POLL_DURATION_HOURS, POLL_MAX_OPTIONS, POLL_MIN_OPTIONS, POLL_PRICE,
-    SHOP_ROLES, XP_BOOST_HOURS, XP_BOOST_MULTIPLIER, XP_BOOST_PRICE,
+    DOTA_RANK_ID, NICKNAME_PRICE, POLL_DURATION_HOURS, POLL_MAX_OPTIONS, POLL_MIN_OPTIONS,
+    POLL_PRICE, XP_BOOST_MULTIPLIER,
 )
 from utils.storage import add_user_money, try_spend_money
 from .currency import fmt_money
-from .helpers import final_price, get_balance, shop_items
-from .state import add_boost, add_role_expiry
+from .helpers import build_shop_embed, current_rank_price, final_price, get_balance, page_items
+from .state import add_boost, add_role_expiry, add_server_boost
 
 # Ліміти Discord для нативних опитувань і нікнейму
 POLL_QUESTION_MAX = 300
@@ -67,13 +67,72 @@ async def buy_role(inter: disnake.Interaction, item: dict) -> None:
     )
 
 
-async def buy_boost(inter: disnake.Interaction) -> None:
-    """Купівля бустера XP (повторна покупка продовжує поточний)."""
-    price = final_price(inter.author.id, XP_BOOST_PRICE)
+async def buy_rank(inter: disnake.Interaction, item: dict) -> None:
+    """Купівля рангової ролі Dota.
+
+    Інші рангові ролі знімаються (інакше зарплата платилась би за кілька ролей одразу).
+    Якщо вже є дешевший ранг, списується лише різниця в ціні.
+    """
+    role = inter.guild.get_role(item["role_id"])
+    if role is None:
+        await inter.response.send_message("❌ Эта роль не найдена на сервере.", ephemeral=True)
+        return
+    if role in inter.author.roles:
+        await inter.response.send_message("✅ У вас уже есть этот ранг.", ephemeral=True)
+        return
+
+    owned_price = current_rank_price(inter.author)
+    if owned_price >= item["price"]:
+        await inter.response.send_message(
+            "❌ У вас уже ранг не ниже этого, покупка не имеет смысла.", ephemeral=True
+        )
+        return
+
+    price = final_price(inter.author.id, item["price"] - owned_price)
     if not try_spend_money(inter.author.id, price, inter.author.display_name):
         await _not_enough(inter, price)
         return
-    expires = add_boost(inter.author.id, XP_BOOST_HOURS)
+
+    old_roles = [r for r in inter.author.roles if r.id in set(DOTA_RANK_ID.values())]
+    try:
+        if old_roles:
+            await inter.author.remove_roles(*old_roles, reason="Покупка ранга в магазине")
+        await inter.author.add_roles(role, reason="Покупка ранга в магазине")
+    except (disnake.Forbidden, disnake.HTTPException):
+        add_user_money(inter.author.id, price, inter.author.display_name)
+        await inter.response.send_message(
+            "⚠️ Не удалось выдать ранг, деньги возвращены. Сообщите администратору.", ephemeral=True
+        )
+        return
+
+    await inter.response.send_message(
+        f"🎖️ Ранг {role.mention} куплен за {fmt_money(price)}. Остаток: {fmt_money(get_balance(inter.author.id))}.",
+        ephemeral=True,
+    )
+
+
+async def buy_boost(inter: disnake.Interaction, item: dict) -> None:
+    """Купівля бустера XP: особистого або для всього сервера (повторна покупка продовжує)."""
+    price = final_price(inter.author.id, item["price"])
+    if not try_spend_money(inter.author.id, price, inter.author.display_name):
+        await _not_enough(inter, price)
+        return
+
+    if item["scope"] == "server":
+        expires = add_server_boost(item["hours"])
+        await inter.response.send_message(
+            f"🌐 Буст сервера активен до <t:{int(expires)}:f>. Списано {fmt_money(price)}.", ephemeral=True
+        )
+        # Оголошуємо всім: це подарунок усій спільноті
+        if inter.channel is not None:
+            await inter.channel.send(
+                f"🌐 {inter.author.mention} включил **буст опыта x{XP_BOOST_MULTIPLIER} для всего сервера** "
+                f"на {item['hours']} ч.! Действует до <t:{int(expires)}:t>.",
+                allowed_mentions=disnake.AllowedMentions.none(),
+            )
+        return
+
+    expires = add_boost(inter.author.id, item["hours"])
     await inter.response.send_message(
         f"⚡ Буст опыта x{XP_BOOST_MULTIPLIER} активен до <t:{int(expires)}:f>. "
         f"Списано {fmt_money(price)}, остаток {fmt_money(get_balance(inter.author.id))}.",
@@ -201,7 +260,7 @@ class BuyButton(disnake.ui.Button):
         super().__init__(
             label=f"{item['name']} · {price}"[:80],
             emoji=item["emoji"],
-            style=disnake.ButtonStyle.success if item["kind"] == "role" else disnake.ButtonStyle.primary,
+            style=disnake.ButtonStyle.success if item["kind"] in ("role", "rank") else disnake.ButtonStyle.primary,
             custom_id=f"shop:buy:{item['key']}",
         )
         self.item = item
@@ -210,8 +269,10 @@ class BuyButton(disnake.ui.Button):
         kind = self.item["kind"]
         if kind == "role":
             await buy_role(inter, self.item["role"])
+        elif kind == "rank":
+            await buy_rank(inter, self.item)
         elif kind == "boost":
-            await buy_boost(inter)
+            await buy_boost(inter, self.item)
         else:
             # Опитування й зміна ніка потребують форми. Баланс перевіряємо до її показу
             price = final_price(inter.author.id, self.item["price"])
@@ -221,19 +282,44 @@ class BuyButton(disnake.ui.Button):
             await inter.response.send_modal(PollModal() if kind == "poll" else NicknameModal())
 
 
+class NavButton(disnake.ui.Button):
+    """Кнопка переходу на іншу сторінку магазину (редагує те саме повідомлення)."""
+
+    def __init__(self, page: str, label: str, emoji: str):
+        super().__init__(label=label, emoji=emoji, style=disnake.ButtonStyle.secondary,
+                         custom_id=f"shop:nav:{page}")
+        self.page = page
+
+    async def callback(self, inter: disnake.MessageInteraction):
+        owner_id = self.view.owner_id
+        await inter.response.edit_message(
+            embed=build_shop_embed(inter.author.id, self.page),
+            view=ShopView(inter.author.id, self.page, owner_id),
+        )
+
+
 class ShopView(disnake.ui.View):
-    """Магазин: окрема кнопка на кожен товар (максимум 25 товарів, ліміт Discord).
+    """Магазин зі сторінками (main, ranks, boosts): окрема кнопка на кожен товар.
 
     Показується приховано (ephemeral), тому живе недовго і не persistent.
+    Кнопки навігації займають останній ряд, товари до 20 штук на сторінці.
     """
 
-    def __init__(self, user_id: int, owner_id: int | None = None):
+    def __init__(self, user_id: int, page: str = "main", owner_id: int | None = None):
         super().__init__(timeout=300)
         # owner_id задається для префіксної команди !shop: повідомлення публічне,
         # тому користуватись меню може лише той, хто його відкрив
         self.owner_id = owner_id
-        for item in shop_items()[:25]:
+        self.page = page
+        for item in page_items(page)[:20]:
             self.add_item(BuyButton(item, user_id))
+        # Навігація: кнопки на інші сторінки
+        if page != "main":
+            self.add_item(NavButton("main", "Главная", "🏠"))
+        if page != "ranks":
+            self.add_item(NavButton("ranks", "Ранги Dota", "🎖️"))
+        if page != "boosts":
+            self.add_item(NavButton("boosts", "Бусты опыта", "⚡"))
 
     async def interaction_check(self, inter: disnake.MessageInteraction) -> bool:
         if self.owner_id is not None and inter.author.id != self.owner_id:

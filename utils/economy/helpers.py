@@ -4,12 +4,13 @@ import time
 import disnake
 
 from utils.config import (
-    NICKNAME_PRICE, POLL_PRICE, SHOP_ROLES, VERIFIED_DISCOUNT_PERCENT,
-    XP_BOOST_HOURS, XP_BOOST_MULTIPLIER, XP_BOOST_PRICE,
+    DOTA_RANK_ID, NICKNAME_PRICE, POLL_PRICE, RANK_NAMES, RANK_PRICE_DAYS, SHOP_ROLES,
+    VERIFIED_DISCOUNT_PERCENT, XP_BOOST_MULTIPLIER, XP_BOOST_PRICES_SELF, XP_BOOST_SERVER_MULTIPLIER,
 )
+from utils.event.money_system.helpers import SALARY_CONFIG
 from utils.storage import get_all_money_data, get_user_money, get_user_steam_id
 from .currency import fmt_money
-from .state import get_boost_expiry
+from .state import get_boost_expiry, get_server_boost_expiry
 
 
 def get_balance(user_id: int) -> int:
@@ -59,17 +60,60 @@ def build_balance_embed(member: disnake.Member) -> disnake.Embed:
         embed.add_field(name="Место в рейтинге", value=f"#{place}")
     boost = get_boost_expiry(member.id)
     if boost:
-        embed.add_field(name="⚡ Буст опыта", value=f"до <t:{int(boost)}:R>")
+        embed.add_field(name="⚡ Ваш буст опыта", value=f"до <t:{int(boost)}:R>")
+    server_boost = get_server_boost_expiry()
+    if server_boost:
+        embed.add_field(name="🌐 Буст сервера", value=f"до <t:{int(server_boost)}:R>")
     embed.set_thumbnail(url=member.display_avatar.url)
     return embed
 
 
-def shop_items() -> list[dict]:
-    """Єдиний список товарів магазину (ролі з конфігу + опитування, буст, нік).
+def weekly_salary(role_id: int) -> int:
+    """Скільки роль заробляє зарплатою за RANK_PRICE_DAYS днів (за SALARY_CONFIG)."""
+    per_day = sum(e["amount"] for e in SALARY_CONFIG if int(e["role_id"]) == int(role_id))
+    return per_day * RANK_PRICE_DAYS
 
-    Кожен товар: kind (role/poll/boost/nick), key, name, price, description, emoji.
-    З цього списку будуються і embed, і кнопки, тому ціни завжди збігаються.
-    """
+
+def rank_items() -> list[dict]:
+    """Ролі рангів Dota. Ціна = тижневий заробіток цієї ролі."""
+    items = []
+    for tier, role_id in sorted(DOTA_RANK_ID.items()):
+        items.append({
+            "kind": "rank", "key": f"rank_{tier}", "name": f"Ранг {RANK_NAMES.get(tier, tier)}",
+            "price": weekly_salary(role_id), "emoji": "🎖️", "role_id": role_id,
+            "description": f"Окупается за {RANK_PRICE_DAYS} дн.: столько зарплаты приносит роль.",
+        })
+    return items
+
+
+def current_rank_price(member: disnake.Member) -> int:
+    """Ціна найдорожчої рангової ролі, яка вже є в учасника (0, якщо рангу немає)."""
+    owned = {r.id for r in member.roles}
+    return max((i["price"] for i in rank_items() if i["role_id"] in owned), default=0)
+
+
+def boost_items() -> list[dict]:
+    """Бустери XP: для себе та для всього сервера на 1, 3, 24 години."""
+    items = []
+    for scope in ("self", "server"):
+        for hours, self_price in sorted(XP_BOOST_PRICES_SELF.items()):
+            price = self_price * (XP_BOOST_SERVER_MULTIPLIER if scope == "server" else 1)
+            who = "для себя" if scope == "self" else "для всего сервера"
+            items.append({
+                "kind": "boost", "key": f"boost_{scope}_{hours}", "scope": scope, "hours": hours,
+                "name": f"x{XP_BOOST_MULTIPLIER} опыт на {hours} ч. {who}", "price": price,
+                "emoji": "⚡" if scope == "self" else "🌐",
+                "description": "Опыт за текст и голос." + (" Действует на всех участников." if scope == "server" else ""),
+            })
+    return items
+
+
+def page_items(page: str) -> list[dict]:
+    """Товари сторінки магазину: main, ranks або boosts."""
+    if page == "ranks":
+        return rank_items()
+    if page == "boosts":
+        return boost_items()
     items = [
         {"kind": "role", "key": r["key"], "name": r["name"], "price": r["price"], "emoji": "🎭",
          "description": r["description"], "role": r}
@@ -78,26 +122,37 @@ def shop_items() -> list[dict]:
     items += [
         {"kind": "poll", "key": "poll", "name": "Опрос", "price": POLL_PRICE, "emoji": "📊",
          "description": "Свой опрос с вариантами ответа в текущем канале."},
-        {"kind": "boost", "key": "boost", "name": f"Буст опыта x{XP_BOOST_MULTIPLIER} на {XP_BOOST_HOURS} ч.",
-         "price": XP_BOOST_PRICE, "emoji": "⚡", "description": "Удвоенный опыт за текст и голос."},
         {"kind": "nick", "key": "nick", "name": "Смена ника", "price": NICKNAME_PRICE, "emoji": "✏️",
          "description": "Новый ник на сервере."},
     ]
     return items
 
 
-def build_shop_embed(user_id: int) -> disnake.Embed:
-    """Embed магазину: кожен товар окремим пунктом з ціною (з урахуванням знижки)."""
+PAGE_TITLES = {
+    "main": "🛒 Магазин сервера",
+    "ranks": "🎖️ Магазин: ранги Dota",
+    "boosts": "⚡ Магазин: бусты опыта",
+}
+PAGE_HINTS = {
+    "main": "Нажмите кнопку нужного товара. Ранги Dota и бусты опыта на отдельных страницах.",
+    "ranks": "Ранги можно получить бесплатно за привязку Steam (/dota connect) или купить. "
+             "Цена равна заработку роли за неделю. При покупке выше текущего ранга списывается только разница, "
+             "старый ранг снимается.",
+    "boosts": "Бусты не складываются: действует один множитель. Буст сервера публично объявляется в канале.",
+}
+
+
+def build_shop_embed(user_id: int, page: str = "main") -> disnake.Embed:
+    """Embed сторінки магазину: кожен товар окремим пунктом з ціною (зі знижкою)."""
     verified = is_verified(user_id)
     footer = (f"Скидка {VERIFIED_DISCOUNT_PERCENT}% применена: Steam привязан ✅" if verified
               else f"Привяжите Steam через /dota connect и получите скидку {VERIFIED_DISCOUNT_PERCENT}%")
     embed = disnake.Embed(
-        title="🛒 Магазин сервера",
-        description=f"Ваш баланс: **{fmt_money(get_balance(user_id))}**\n"
-                    "Нажмите кнопку нужного товара ниже.",
+        title=PAGE_TITLES[page],
+        description=f"Ваш баланс: **{fmt_money(get_balance(user_id))}**\n{PAGE_HINTS[page]}",
         color=disnake.Color.green(),
     )
-    for item in shop_items():
+    for item in page_items(page):
         extra = ""
         if item["kind"] == "role":
             role = item["role"]

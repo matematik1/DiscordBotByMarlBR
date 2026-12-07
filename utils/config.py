@@ -54,34 +54,41 @@ TEXT_COIN_DAILY_CAP = 40           # максимум монет за текст
 # Знижка для тих, хто прив'язав Steam через /dota connect (у відсотках)
 VERIFIED_DISCOUNT_PERCENT = 10
 
-# Товари "ролі". role_id = 0 означає "ще не налаштовано": товар видно в магазині,
-# але купити його не можна. duration_days = None означає роль назавжди,
-# число означає тимчасову роль (бот сам її забере після закінчення).
-# Орієнтир цін: зарплата за ролі 455-2275 монет на добу, DLE до 400.
+# Звичайні товари-ролі (косметика тощо). role_id = 0 означає "ще не налаштовано":
+# товар видно в магазині, але купити його не можна. duration_days = None означає роль
+# назавжди, число означає тимчасову роль (бот сам її забере після закінчення).
 SHOP_ROLES = [
-    {"key": "role_1", "role_id": 0, "name": "Роль 1 (замените)", "price": 1500, "duration_days": None,
+    {"key": "role_1", "role_id": 0, "name": "Роль 1 (замените)", "price": 3000, "duration_days": None,
      "description": "Заглушка: впишите ID роли в utils/config.py"},
-    {"key": "role_2", "role_id": 0, "name": "Роль 2 (замените)", "price": 3000, "duration_days": None,
+    {"key": "role_2", "role_id": 0, "name": "Роль 2 (замените)", "price": 6000, "duration_days": None,
      "description": "Заглушка: впишите ID роли в utils/config.py"},
-    {"key": "role_3", "role_id": 0, "name": "Роль 3 (замените)", "price": 6000, "duration_days": None,
+    {"key": "role_3", "role_id": 0, "name": "Роль 3 (замените)", "price": 10000, "duration_days": None,
      "description": "Заглушка: впишите ID роли в utils/config.py"},
-    {"key": "color_7d", "role_id": 0, "name": "Цветная роль на 7 дней (замените)", "price": 600, "duration_days": 7,
+    {"key": "color_7d", "role_id": 0, "name": "Цветная роль на 7 дней (замените)", "price": 1500, "duration_days": 7,
      "description": "Заглушка: впишите ID цветной роли в utils/config.py"},
 ]
 
+# Ролі рангів Dota можна отримати за прив'язку Steam або купити. Назви за рівнями рангу
+# (ID ролей беруться з DOTA_RANK_ID нижче). Ціна рахується автоматично: скільки ця роль
+# заробляє зарплатою за RANK_PRICE_DAYS днів (дані з SALARY_CONFIG).
+RANK_NAMES = {1: "RECRUT", 2: "SENTRY", 3: "GUARDIAN", 4: "ARCHON",
+              5: "LEGEND", 6: "ANCIENT", 7: "DIVINE", 8: "IMMORTAL"}
+RANK_PRICE_DAYS = 7
+
 # Опитування (poll) за валюту
-POLL_PRICE = 300            # ціна одного опитування
+POLL_PRICE = 600            # ціна одного опитування
 POLL_DURATION_HOURS = 24    # скільки триває опитування
 POLL_MIN_OPTIONS = 2        # мінімум варіантів відповіді
 POLL_MAX_OPTIONS = 5        # максимум варіантів відповіді
 
-# Бустер досвіду: множник XP (текст і голос) на певний час
-XP_BOOST_PRICE = 500
+# Бустери досвіду: множник XP (текст і голос). Ціни для себе за кількість годин;
+# для всього сервера ціна в XP_BOOST_SERVER_MULTIPLIER разів більша за той самий термін.
 XP_BOOST_MULTIPLIER = 2
-XP_BOOST_HOURS = 24
+XP_BOOST_PRICES_SELF = {1: 210, 3: 630, 24: 5000}
+XP_BOOST_SERVER_MULTIPLIER = 10
 
 # Зміна свого нікнейму на сервері
-NICKNAME_PRICE = 300
+NICKNAME_PRICE = 1500
 
 DOTA_POSITIONS = [
     "Pos 1 (Safe Lane Carry)", 
