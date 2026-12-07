@@ -1,7 +1,10 @@
 import disnake
 from disnake.ext import commands
 
-from utils.config import DLE_REWARD_MAX, DLE_REWARD_MIN
+from utils.config import (
+    DLE_FULL_REWARD_ATTEMPTS, DLE_MIN_COINS, DLE_MIN_XP, DLE_PENALTY_COINS,
+    DLE_PENALTY_XP, DLE_REWARD_COINS, DLE_REWARD_XP,
+)
 from utils.economy.currency import fmt_money
 from utils.event.dle.views import DLEView
 
@@ -13,8 +16,9 @@ def build_dle_embed() -> disnake.Embed:
         description=(
             "Угадай героя дня! Нажми кнопку и введи имя героя, "
             "бот подскажет, какие признаки совпали.\n\n"
-            f"Награда: от **{fmt_money(DLE_REWARD_MIN)}** до **{fmt_money(DLE_REWARD_MAX)}**. "
-            "Чем меньше попыток, тем больше награда."
+            f"Награда: **{fmt_money(DLE_REWARD_COINS)}** и **{DLE_REWARD_XP} XP**, если угадали за "
+            f"{DLE_FULL_REWARD_ATTEMPTS} попытки или быстрее. За каждую следующую попытку минус "
+            f"{DLE_PENALTY_COINS} монет и {DLE_PENALTY_XP} XP (минимум {DLE_MIN_COINS} монет и {DLE_MIN_XP} XP)."
         ),
         color=disnake.Color.blurple(),
     )

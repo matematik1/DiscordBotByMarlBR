@@ -2,7 +2,10 @@
 import random
 import re
 
-from utils.config import DLE_REWARD_MAX, DLE_REWARD_MIN, DLE_REWARD_STEP
+from utils.config import (
+    DLE_FULL_REWARD_ATTEMPTS, DLE_MIN_COINS, DLE_MIN_XP, DLE_PENALTY_COINS,
+    DLE_PENALTY_XP, DLE_REWARD_COINS, DLE_REWARD_XP,
+)
 from .helpers import HeroInfo
 from . import storage
 
@@ -101,9 +104,16 @@ def compare_heroes(guess: dict, target: dict) -> list[tuple[str, str, str]]:
     return rows
 
 
-def calc_reward(attempts: int) -> int:
-    """Нагорода залежить від кількості спроб: менше спроб, більше монет."""
-    return max(DLE_REWARD_MIN, DLE_REWARD_MAX - (attempts - 1) * DLE_REWARD_STEP)
+def calc_reward(attempts: int) -> tuple[int, int]:
+    """Нагорода (монети, XP) залежно від кількості спроб.
+
+    До DLE_FULL_REWARD_ATTEMPTS спроб включно дається повна нагорода,
+    за кожну наступну віднімається штраф, але не нижче мінімуму.
+    """
+    extra = max(0, attempts - DLE_FULL_REWARD_ATTEMPTS)
+    coins = max(DLE_MIN_COINS, DLE_REWARD_COINS - extra * DLE_PENALTY_COINS)
+    xp = max(DLE_MIN_XP, DLE_REWARD_XP - extra * DLE_PENALTY_XP)
+    return coins, xp
 
 
 def new_daily_hero() -> dict:

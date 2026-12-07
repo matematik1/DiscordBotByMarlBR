@@ -7,7 +7,8 @@ import disnake
 from disnake.ui import View
 
 from utils.economy.currency import fmt_money
-from utils.storage import add_user_money
+from utils.event.exp_sustem.helpers import check_level_up
+from utils.storage import add_user_exp, add_user_money, update_user_exp_and_lvl
 from . import storage
 from .game import HEROES_BY_ID, calc_reward, compare_heroes, ensure_daily_hero, find_hero
 
@@ -72,19 +73,25 @@ class DLEGuessModal(disnake.ui.Modal):
 
         # Вгадали: нараховуємо нагороду і оголошуємо в каналі
         if guess["heroId"] == target["heroId"]:
-            reward = calc_reward(attempts)
+            reward, reward_xp = calc_reward(attempts)
             add_user_money(user_id, reward, inter.author.display_name)
             storage.mark_solved(user_id, reward)
 
+            # Нараховуємо XP і одразу перераховуємо рівень (як у голосовій активності)
+            exp_data = add_user_exp(user_id, reward_xp, username=inter.author.display_name)
+            left_xp, new_lvl, leveled = check_level_up(exp_data.get("xp", 0), exp_data.get("lvl", 1))
+            if leveled:
+                update_user_exp_and_lvl(user_id, left_xp, new_lvl, username=inter.author.display_name)
+
             await inter.response.send_message(
                 f"🎉 Верно! Это **{target['championName']}**.\n"
-                f"Попыток: **{attempts}**. Награда: **{fmt_money(reward)}**.",
+                f"Попыток: **{attempts}**. Награда: **{fmt_money(reward)}** и **{reward_xp} XP**.",
                 ephemeral=True,
             )
             if inter.channel is not None:
                 await inter.channel.send(
                     f"🏆 {inter.author.mention} угадал героя дня за **{attempts}** поп. "
-                    f"и получил **{fmt_money(reward)}**!"
+                    f"и получил **{fmt_money(reward)}** и **{reward_xp} XP**!"
                 )
             return
 

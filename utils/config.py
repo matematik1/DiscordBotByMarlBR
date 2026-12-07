@@ -33,11 +33,15 @@ CURRENCY_NAME = "Dota Coin"
 CURRENCY_EMOJI_NAME = "dota_coin"
 CURRENCY_FALLBACK_SYMBOL = "🪙"
 
-# Винагорода за DLE: чим менше спроб, тим більша нагорода.
-# нагорода = max(DLE_REWARD_MIN, DLE_REWARD_MAX - (спроби - 1) * DLE_REWARD_STEP)
-DLE_REWARD_MAX = 250
-DLE_REWARD_MIN = 100
-DLE_REWARD_STEP = 30
+# Винагорода за DLE (монети і XP). Якщо вгадав за DLE_FULL_REWARD_ATTEMPTS спроб або швидше,
+# дається повна нагорода. За кожну наступну спробу віднімається штраф, але не нижче мінімуму.
+DLE_REWARD_COINS = 400
+DLE_REWARD_XP = 400
+DLE_FULL_REWARD_ATTEMPTS = 3
+DLE_PENALTY_COINS = 10
+DLE_PENALTY_XP = 15
+DLE_MIN_COINS = 100
+DLE_MIN_XP = 100
 
 # Монети за текстові повідомлення: від 0 до 2 за повідомлення від 10 символів.
 # Є окремий кулдаун і добовий ліміт, щоб це не ламало економіку.
@@ -53,7 +57,7 @@ VERIFIED_DISCOUNT_PERCENT = 10
 # Товари "ролі". role_id = 0 означає "ще не налаштовано": товар видно в магазині,
 # але купити його не можна. duration_days = None означає роль назавжди,
 # число означає тимчасову роль (бот сам її забере після закінчення).
-# Орієнтир цін: зарплата за ролі 455-2275 монет на добу, DLE до 250.
+# Орієнтир цін: зарплата за ролі 455-2275 монет на добу, DLE до 400.
 SHOP_ROLES = [
     {"key": "role_1", "role_id": 0, "name": "Роль 1 (замените)", "price": 1500, "duration_days": None,
      "description": "Заглушка: впишите ID роли в utils/config.py"},
