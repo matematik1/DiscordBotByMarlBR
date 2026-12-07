@@ -52,6 +52,13 @@ CARD_DAILY_COUNT = 1          # скільки карток дає безкош�
 CARD_RARITY_WEIGHTS = {"common": 60, "rare": 25, "epic": 11, "legendary": 4, "mythic": 0.01}   # шанси, %
 CARD_SELL_PRICES = {"common": 50, "rare": 150, "epic": 400, "legendary": 1000, "mythic": 10000}  # ціна за один дублікат
 
+# Готова анімація відкриття паку (зроблена в зовнішній програмі). Файли: <CARD_ANIMATION_DIR>/<рідкість>.gif|mp4|webm|mov,
+# де рідкість = за найкращою карткою паку (common, rare, epic, legendary, mythic), або default.* для всіх.
+# Якщо файлу немає (або він більший за ліміт), бот малює свою GIF-анімацію Pillow.
+CARD_ANIMATION_DIR = os.path.join("assets", "pack_open")
+CARD_ANIMATION_MAX_MB = 8          # безпечний ліміт вкладення Discord без бусту сервера
+CARD_ANIMATION_VIDEO_SECONDS = 6   # скільки чекати після відправки mp4/webm (тривалість відео бот не визначає)
+
 # Аукціон карток: ставки резервуються одразу, лот закривається за часом, комісія береться з продавця
 AUCTION_DURATION_HOURS = 24
 AUCTION_COMMISSION_PERCENT = 5

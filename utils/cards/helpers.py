@@ -1,10 +1,15 @@
 """Логіка карток: відкриття паків, щоденний пак, колекція, продаж дублікатів, embed-и."""
 import asyncio
+import os
 from dataclasses import dataclass
 
 import disnake
+from PIL import Image, ImageSequence
 
-from utils.config import CARD_DAILY_COUNT, CARD_PACK_PRICE, CARD_PACK_SIZE, CARD_RARITY_WEIGHTS, CARD_SELL_PRICES
+from utils.config import (
+    CARD_ANIMATION_DIR, CARD_ANIMATION_MAX_MB, CARD_ANIMATION_VIDEO_SECONDS, CARD_DAILY_COUNT,
+    CARD_PACK_PRICE, CARD_PACK_SIZE, CARD_RARITY_WEIGHTS, CARD_SELL_PRICES,
+)
 from utils.economy.currency import fmt_money, fmt_plain
 from utils.economy.helpers import final_price, get_balance, price_text
 from utils.event.dle.storage import current_date
@@ -67,6 +72,34 @@ async def _grant(user_id: int, count: int, title: str) -> CardReply:
 FRAME_PAUSE = 0.6   # запас після GIF, щоб він встиг доіграти на клієнті
 
 
+_VIDEO_EXT = (".mp4", ".webm", ".mov")
+
+
+def find_custom_animation(rarity: str) -> tuple[str, float, bool] | None:
+    """Шукає готову анімацію для рідкості: (шлях, тривалість у секундах, це_відео).
+
+    Порядок: <рідкість>.*, потім default.*; GIF мають пріоритет над відео. Файли більші за
+    CARD_ANIMATION_MAX_MB пропускаються (Discord їх не прийме).
+    """
+    for name in (rarity, "default"):
+        for ext in (".gif", *_VIDEO_EXT):
+            path = os.path.join(CARD_ANIMATION_DIR, name + ext)
+            if not os.path.isfile(path):
+                continue
+            if os.path.getsize(path) > CARD_ANIMATION_MAX_MB * 1024 * 1024:
+                print(f"[Cards] {path} більший за {CARD_ANIMATION_MAX_MB} МБ, пропускаю")
+                continue
+            if ext in _VIDEO_EXT:
+                return path, float(CARD_ANIMATION_VIDEO_SECONDS), True
+            try:
+                with Image.open(path) as gif:
+                    ms = sum(gif.info.get("duration", 100) for _ in ImageSequence.Iterator(gif))
+                return path, min(max(ms / 1000, 1.0), 15.0), False
+            except OSError:
+                print(f"[Cards] {path} не вдалося прочитати, пропускаю")
+    return None
+
+
 async def play_open_animation(edit, reply: CardReply, view: disnake.ui.View | None = None):
     """Анімація через edit(**kwargs): спочатку GIF, потім результат (embed, картинка карток, кнопки).
 
@@ -75,14 +108,26 @@ async def play_open_animation(edit, reply: CardReply, view: disnake.ui.View | No
     best = max(reply.cards, key=lambda c: rarity_rank(c.rarity))
     color = disnake.Color.from_rgb(*RARITY_COLOR[best.rarity])
     try:
-        gif, duration = await asyncio.to_thread(render_open_gif, reply.cards)
-        intro = disnake.Embed(title="⏳ Открываем пак...", color=color)
-        intro.set_image(url="attachment://open.gif")
-        await edit(embed=intro, file=disnake.File(gif, filename="open.gif"))
+        custom = find_custom_animation(best.rarity)
+        if custom and custom[2]:
+            # Відео Discord грає лише як вкладення повідомлення, не всередині embed
+            path, duration, _ = custom
+            await edit(content="⏳ Открываем пак...", embed=None,
+                       file=disnake.File(path, filename="open" + os.path.splitext(path)[1]))
+        else:
+            if custom:
+                path, duration, _ = custom
+                source, filename = path, "open.gif"
+            else:
+                source, duration = await asyncio.to_thread(render_open_gif, reply.cards)
+                filename = "open.gif"
+            intro = disnake.Embed(title="⏳ Открываем пак...", color=color)
+            intro.set_image(url="attachment://" + filename)
+            await edit(content=None, embed=intro, file=disnake.File(source, filename=filename))
         await asyncio.sleep(duration + FRAME_PAUSE)
     except disnake.HTTPException:
         pass  # анімація не вдалась (ліміти, видалене повідомлення): просто покажемо результат
-    return await edit(embed=reply.embed, file=reply.file, attachments=[], view=view or disnake.utils.MISSING)
+    return await edit(content=None, embed=reply.embed, file=reply.file, attachments=[], view=view or disnake.utils.MISSING)
 
 
 async def open_pack(member: disnake.Member) -> CardReply:
