@@ -2,8 +2,9 @@
 import disnake
 from disnake.ext import commands, tasks
 
-from . import auction
+from . import auction, auction_ui
 from .data import RARITIES, RARITY_RU
+from utils.economy.currency import fmt_money
 from utils.event.dle.game import find_hero
 from .helpers import (
     CardReply, build_collection, build_info_embed, open_daily, open_pack, play_open_animation, show_card,
@@ -65,6 +66,19 @@ async def _sell(target, member: disnake.Member, rarity: str | None, slash: bool)
         view.message = await target.send(prompt, view=view)
 
 
+async def _card_autocomplete(inter: disnake.ApplicationCommandInteraction, query: str) -> dict[str, str]:
+    """Підказки при виставленні лота: власні картки, які можна продавати на аукціоні (до 25)."""
+    return dict(list(auction_ui.owned_tradable(inter.author.id, query).items())[:25])
+
+
+def _resolve_card(value: str) -> int | None:
+    """Значення автодоповнення (id героя) або введена вручну назва героя."""
+    if value.isdigit():
+        return int(value)
+    found, _ = find_hero(value)
+    return found["heroId"] if found else None
+
+
 class CardsCog(commands.Cog):
     """Колекційні картки героїв Dota: паки за монети, щоденна картка, колекція, продаж дублікатів."""
 
@@ -79,15 +93,9 @@ class CardsCog(commands.Cog):
 
     @tasks.loop(minutes=1)
     async def auction_loop(self):
-        """Закриває лоти за часом і оголошує результат у каналі, де лот створили."""
-        for channel_id, text in auction.close_expired():
-            channel = self.bot.get_channel(channel_id)
-            if channel is None:
-                continue
-            try:
-                await channel.send(text)
-            except (disnake.Forbidden, disnake.HTTPException):
-                pass
+        """Закриває лоти за часом, оновлює повідомлення лота й оголошує результат із картинкою."""
+        for lot, text in auction.close_expired():
+            await auction_ui.announce_result(self.bot, lot, text)
 
     @auction_loop.before_loop
     async def before_auction_loop(self):
@@ -156,20 +164,29 @@ class CardsCog(commands.Cog):
 
     @auction_group.sub_command(name="list", description="Активные лоты")
     async def auction_list(self, inter: disnake.ApplicationCommandInteraction):
-        await inter.response.send_message(embed=_auction_embed())
+        await inter.response.defer()
+        embed, file = await auction_ui.list_reply(auction.active_lots())
+        await inter.edit_original_response(embed=embed, **({"file": file} if file else {}))
 
-    @auction_group.sub_command(name="create", description="Выставить карточку на аукцион")
+    @auction_group.sub_command(name="create", description="Выставить карточку на аукцион (выберите из своих)")
     async def auction_create(
         self,
         inter: disnake.ApplicationCommandInteraction,
-        hero: str = commands.Param(description="Имя героя"),
+        card: str = commands.Param(description="Ваша карточка", autocomplete=_card_autocomplete),
         start_price: int = commands.Param(ge=1, description="Стартовая цена"),
         buyout: int = commands.Param(default=0, ge=0, description="Цена мгновенного выкупа (необязательно)"),
     ):
-        found, _ = find_hero(hero)
-        text = auction.create_lot(inter.author.id, inter.author.display_name, found["heroId"], start_price, buyout,
-                                  inter.channel_id) if found else "❌ Герой не найден."
-        await inter.response.send_message(text, ephemeral=text.startswith("❌"))
+        hero_id = _resolve_card(card)
+        if hero_id is None:
+            await inter.response.send_message("❌ Карточка не найдена. Выберите её из списка.", ephemeral=True)
+            return
+        text, lot = auction.create_lot(inter.author.id, inter.author.display_name, hero_id, start_price, buyout,
+                                       inter.channel_id)
+        if lot is None:
+            await inter.response.send_message(text, ephemeral=True)
+            return
+        await inter.response.defer()
+        await auction_ui.post_lot(inter, lot, slash=True)
 
     @auction_group.sub_command(name="bid", description="Сделать ставку на лот")
     async def auction_bid(
@@ -180,20 +197,77 @@ class CardsCog(commands.Cog):
     ):
         text = auction.place_bid(lot, inter.author.id, inter.author.display_name, amount)
         await inter.response.send_message(text, ephemeral=text.startswith(("❌", "ℹ️")))
+        await self._sync_lot(lot, text)
 
     @auction_group.sub_command(name="buyout", description="Выкупить лот по цене выкупа")
     async def auction_buyout(
         self, inter: disnake.ApplicationCommandInteraction, lot: int = commands.Param(ge=1, description="Номер лота"),
     ):
+        before = auction.get_lot(lot)
         text = auction.place_bid(lot, inter.author.id, inter.author.display_name, buyout=True)
         await inter.response.send_message(text, ephemeral=text.startswith("❌"))
+        await self._sync_lot(lot, text, before)
 
     @auction_group.sub_command(name="cancel", description="Снять свой лот (если нет ставок)")
     async def auction_cancel(
         self, inter: disnake.ApplicationCommandInteraction, lot: int = commands.Param(ge=1, description="Номер лота"),
     ):
+        before = auction.get_lot(lot)
         text = auction.cancel_lot(lot, inter.author.id)
         await inter.response.send_message(text, ephemeral=text.startswith("❌"))
+        if before and not text.startswith("❌"):
+            await auction_ui.refresh_lot_message(self.bot, before, closed_text="Лот снят продавцом.")
+
+    async def _sync_lot(self, lot_id: int, text: str, before: dict | None = None) -> None:
+        """Після ставки або викупу оновлює повідомлення лота (закрите, якщо лот уже зник зі сховища)."""
+        current = auction.get_lot(lot_id)
+        if current is not None:
+            await auction_ui.refresh_lot_message(self.bot, current)
+        elif before is not None and not text.startswith("❌"):
+            await auction_ui.announce_result(self.bot, before, text)
+
+    # ---------- Кнопки й модалка лота (працюють і після перезапуску бота) ----------
+    @commands.Cog.listener()
+    async def on_button_click(self, inter: disnake.MessageInteraction):
+        cid = inter.component.custom_id or ""
+        if cid.startswith(auction_ui.BID_ID):
+            lot = auction.get_lot(int(cid.removeprefix(auction_ui.BID_ID)))
+            if lot is None:
+                await inter.response.send_message("❌ Лот уже закрыт.", ephemeral=True)
+                return
+            await inter.response.send_modal(
+                title=f"Ставка на лот #{lot['id']}", custom_id=f"{auction_ui.BID_ID}{lot['id']}",
+                components=[disnake.ui.TextInput(label="Ваша ставка (монет)", custom_id="amount", style=disnake.TextInputStyle.short,
+                                                 value=str(auction.min_next_bid(lot)), max_length=9)],
+            )
+        elif cid.startswith(auction_ui.BUY_ID):
+            lot = auction.get_lot(int(cid.removeprefix(auction_ui.BUY_ID)))
+            if lot is None or not lot["buyout"]:
+                await inter.response.send_message("❌ Лот закрыт или без выкупа.", ephemeral=True)
+                return
+            confirm = disnake.ui.Button(label=f"Подтвердить выкуп за {lot['buyout']}", style=disnake.ButtonStyle.danger,
+                                        custom_id=f"{auction_ui.BUYOK_ID}{lot['id']}")
+            await inter.response.send_message(f"Выкупить лот #{lot['id']} за {fmt_money(lot['buyout'])}?",
+                                              components=[confirm], ephemeral=True)
+        elif cid.startswith(auction_ui.BUYOK_ID):
+            lot_id = int(cid.removeprefix(auction_ui.BUYOK_ID))
+            before = auction.get_lot(lot_id)
+            text = auction.place_bid(lot_id, inter.author.id, inter.author.display_name, buyout=True)
+            await inter.response.edit_message(content=text, components=[])
+            await self._sync_lot(lot_id, text, before)
+
+    @commands.Cog.listener()
+    async def on_modal_submit(self, inter: disnake.ModalInteraction):
+        if not inter.custom_id.startswith(auction_ui.BID_ID):
+            return
+        lot_id = int(inter.custom_id.removeprefix(auction_ui.BID_ID))
+        raw = inter.text_values.get("amount", "").replace(" ", "")
+        if not raw.isdigit():
+            await inter.response.send_message("❌ Введите число.", ephemeral=True)
+            return
+        text = auction.place_bid(lot_id, inter.author.id, inter.author.display_name, int(raw))
+        await inter.response.send_message(text, ephemeral=True)
+        await self._sync_lot(lot_id, text)
 
     # ---------- Префіксні команди ----------
     @commands.group(name="cards", aliases=["card", "pack"], invoke_without_command=True)
@@ -234,43 +308,51 @@ class CardsCog(commands.Cog):
     @cards_prefix.group(name="auction", aliases=["ah"], invoke_without_command=True)
     async def auction_prefix(self, ctx: commands.Context):
         """Список лотів: !cards auction"""
-        await ctx.send(embed=_auction_embed())
+        embed, file = await auction_ui.list_reply(auction.active_lots())
+        await ctx.send(embed=embed, **({"file": file} if file else {}))
 
     @auction_prefix.command(name="create")
     async def auction_create_prefix(self, ctx: commands.Context, start_price: int, buyout: int, *, hero: str):
-        """Виставити картку: !cards auction create <старт> <викуп або 0> <герой>"""
+        """Виставити картку: !cards auction create <старт> <викуп або 0> <герой> (зручніше через /cards auction create)"""
         found, _ = find_hero(hero)
-        await ctx.send(auction.create_lot(ctx.author.id, ctx.author.display_name, found["heroId"], start_price, buyout,
-                                          ctx.channel.id) if found else "❌ Герой не найден.")
+        if not found:
+            await ctx.send("❌ Герой не найден.")
+            return
+        text, lot = auction.create_lot(ctx.author.id, ctx.author.display_name, found["heroId"], start_price, buyout,
+                                       ctx.channel.id)
+        if lot is None:
+            await ctx.send(text)
+            return
+        await auction_ui.post_lot(ctx, lot, slash=False)
 
     @auction_prefix.command(name="bid")
     async def auction_bid_prefix(self, ctx: commands.Context, lot: int, amount: int):
         """Ставка: !cards auction bid <лот> <сума>"""
-        await ctx.send(auction.place_bid(lot, ctx.author.id, ctx.author.display_name, amount))
+        text = auction.place_bid(lot, ctx.author.id, ctx.author.display_name, amount)
+        await ctx.send(text)
+        await self._sync_lot(lot, text)
 
     @auction_prefix.command(name="buyout")
     async def auction_buyout_prefix(self, ctx: commands.Context, lot: int):
         """Викуп: !cards auction buyout <лот>"""
-        await ctx.send(auction.place_bid(lot, ctx.author.id, ctx.author.display_name, buyout=True))
+        before = auction.get_lot(lot)
+        text = auction.place_bid(lot, ctx.author.id, ctx.author.display_name, buyout=True)
+        await ctx.send(text)
+        await self._sync_lot(lot, text, before)
 
     @auction_prefix.command(name="cancel")
     async def auction_cancel_prefix(self, ctx: commands.Context, lot: int):
         """Зняти лот: !cards auction cancel <лот>"""
-        await ctx.send(auction.cancel_lot(lot, ctx.author.id))
+        before = auction.get_lot(lot)
+        text = auction.cancel_lot(lot, ctx.author.id)
+        await ctx.send(text)
+        if before and not text.startswith("❌"):
+            await auction_ui.refresh_lot_message(self.bot, before, closed_text="Лот снят продавцом.")
 
     @cards_prefix.command(name="sell")
     async def sell_prefix(self, ctx: commands.Context):
         """Продати дублікати: !cards sell"""
         await _sell(ctx, ctx.author, None, slash=False)
-
-
-def _auction_embed() -> disnake.Embed:
-    lots = auction.active_lots()
-    return disnake.Embed(
-        title="🔨 Аукцион карточек",
-        description="\n".join(auction.lot_line(lot) for lot in lots[:15]) or "Активных лотов нет.",
-        color=disnake.Color.orange(),
-    )
 
 
 def setup(bot: commands.Bot):

@@ -89,6 +89,24 @@ def _finish(img: Image.Image) -> Image.Image:
     return img
 
 
+def _star_points(cx: float, cy: float, r: float) -> list[tuple[float, float]]:
+    """Вершини п'ятикутної зірки (зовнішній і внутрішній радіуси чергуються)."""
+    pts = []
+    for i in range(10):
+        radius = r if i % 2 == 0 else r * 0.45
+        angle = math.radians(-90 + 36 * i)
+        pts.append((cx + radius * math.cos(angle), cy + radius * math.sin(angle)))
+    return pts
+
+
+def _draw_stars(draw: ImageDraw.ImageDraw, right: int, cy: int, count: int, color: tuple, size: int = 6, gap: int = 3) -> None:
+    """Зірки рідкості, намальовані фігурами (шрифти Pillow часто не мають символу ★). Вирівнювання по правому краю."""
+    step = size * 2 + gap
+    for i in range(count):
+        cx = right - size - (count - 1 - i) * step
+        draw.polygon(_star_points(cx, cy, size), fill=color + (255,), outline=_mix(color, (0, 0, 0), 0.5) + (255,))
+
+
 def render_card(card: Card, count: int = 0) -> Image.Image:
     """Картка: єдиний шаблон (темне тіло, рамка кольору рідкості, червоні акценти і логотип як в анімації паку)."""
     from .data import ATTRIBUTE_SHORT
@@ -122,7 +140,7 @@ def render_card(card: Card, count: int = 0) -> Image.Image:
     _text_centered(draw, 340, card.name.upper(), _font(24), (255, 255, 255))
     draw.text((34, 384), ATTRIBUTE_SHORT.get(card.attribute, "?"), font=_font(15), fill=light, anchor="lm")
     stars = RARITIES.index(card.rarity) + 1
-    draw.text((CARD_W - 34, 384), "★" * stars, font=_font(18), fill=color, anchor="rm")
+    _draw_stars(draw, CARD_W - 34, 384, stars, color)
     draw.text((CARD_W // 2, 384), "DOTA 2", font=_font(13), fill=(150, 150, 160), anchor="mm")
 
     # Відблиск для двох найвищих рідкостей: світла діагональ поверх усієї картки
@@ -223,6 +241,40 @@ def render_album(owned: dict[int, int], page: int) -> io.BytesIO:
         while font.size > 8 and draw.textlength(label, font=font) > _AL_W:
             font = _font(font.size - 1)
         draw.text((x + _AL_W // 2, y + _AL_H + 14), label, font=font, fill=color, anchor="mm")
+    buffer = io.BytesIO()
+    canvas.convert("RGB").save(buffer, format="PNG", optimize=True)
+    buffer.seek(0)
+    return buffer
+
+
+# ---------- Дошка лотів аукціону ----------
+def render_lots_board(lots: list[dict]) -> io.BytesIO:
+    """Сітка карток-лотів (до 8) із підписом `#номер Ім'я` і ціною під кожною."""
+    from .data import CARDS
+    cols = min(4, max(1, len(lots)))
+    rows = -(-len(lots) // 4)
+    cap = 46
+    width = cols * _AL_W + (cols + 1) * _AL_GAP
+    height = rows * (_AL_H + cap) + (rows + 1) * _AL_GAP
+    canvas = Image.new("RGBA", (width, height), (24, 25, 28, 255))
+    draw = ImageDraw.Draw(canvas)
+    for i, lot in enumerate(lots):
+        card = CARDS[lot["hero_id"]]
+        x = _AL_GAP + (i % 4) * (_AL_W + _AL_GAP)
+        y = _AL_GAP + (i // 4) * (_AL_H + cap + _AL_GAP)
+        canvas.alpha_composite(_album_face(card), (x, y))
+        font = _font(12)
+        label = f"#{lot['id']} {card.name}"
+        while font.size > 8 and draw.textlength(label, font=font) > _AL_W:
+            font = _font(font.size - 1)
+        draw.text((x + _AL_W // 2, y + _AL_H + 12), label, font=font, fill=(235, 235, 240), anchor="mm")
+        price = lot["bid"] or lot["start_price"]
+        text = f"{price:,}".replace(",", " ")
+        draw.text((x + _AL_W // 2 + 8, y + _AL_H + 32), text, font=_font(15), fill=(255, 214, 102), anchor="mm")
+        tw = draw.textlength(text, font=_font(15))
+        coin_x = x + _AL_W // 2 + 8 - tw / 2 - 12
+        draw.ellipse((coin_x - 6, y + _AL_H + 26, coin_x + 6, y + _AL_H + 38), fill=(255, 196, 64), outline=(160, 110, 20))
+        draw.text((coin_x, y + _AL_H + 32), "$", font=_font(9), fill=(120, 80, 10), anchor="mm")
     buffer = io.BytesIO()
     canvas.convert("RGB").save(buffer, format="PNG", optimize=True)
     buffer.seek(0)

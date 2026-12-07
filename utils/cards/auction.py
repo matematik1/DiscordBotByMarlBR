@@ -68,22 +68,35 @@ def min_next_bid(lot: dict) -> int:
     return lot["bid"] + max(1, lot["bid"] * AUCTION_MIN_STEP_PERCENT // 100)
 
 
-def create_lot(seller_id: int, seller_name: str, hero_id: int, start_price: int, buyout: int, channel_id: int) -> str:
-    """Виставляє картку. Повертає текст відповіді (починається з ❌ у разі відмови)."""
+def get_lot(lot_id: int) -> dict | None:
+    return _load()["lots"].get(str(lot_id))
+
+
+def set_lot_message(lot_id: int, message_id: int) -> None:
+    """Запамʼятовує повідомлення лота, щоб оновлювати його після ставок."""
+    data = _load()
+    if str(lot_id) in data["lots"]:
+        data["lots"][str(lot_id)]["message_id"] = message_id
+        _save(data)
+
+
+def create_lot(seller_id: int, seller_name: str, hero_id: int, start_price: int, buyout: int,
+               channel_id: int) -> tuple[str, dict | None]:
+    """Виставляє картку. Повертає (текст, лот): лот None, якщо виставити не вдалося (текст починається з ❌)."""
     card = CARDS.get(hero_id)
     if card is None:
-        return "❌ Такой карточки нет."
+        return "❌ Такой карточки нет.", None
     if rarity_rank(card.rarity) < rarity_rank(AUCTION_MIN_RARITY):
-        return f"❌ На аукцион можно выставлять карточки редкости {RARITY_RU[AUCTION_MIN_RARITY]} и выше."
+        return f"❌ На аукцион можно выставлять карточки редкости {RARITY_RU[AUCTION_MIN_RARITY]} и выше.", None
     if start_price < 1:
-        return "❌ Стартовая цена должна быть больше нуля."
+        return "❌ Стартовая цена должна быть больше нуля.", None
     if buyout and buyout <= start_price:
-        return "❌ Цена выкупа должна быть выше стартовой."
+        return "❌ Цена выкупа должна быть выше стартовой.", None
     data = _load()
     if sum(1 for lot in data["lots"].values() if lot["seller_id"] == seller_id) >= AUCTION_MAX_PER_USER:
-        return f"❌ Можно держать не больше {AUCTION_MAX_PER_USER} лотов одновременно."
+        return f"❌ Можно держать не больше {AUCTION_MAX_PER_USER} лотов одновременно.", None
     if not storage.remove_card(seller_id, hero_id):
-        return f"❌ У вас нет карточки **{card.name}**."
+        return f"❌ У вас нет карточки **{card.name}**.", None
     lot_id = data["next_id"]
     data["next_id"] = lot_id + 1
     data["lots"][str(lot_id)] = {
@@ -92,8 +105,7 @@ def create_lot(seller_id: int, seller_name: str, hero_id: int, start_price: int,
         "ends": time.time() + AUCTION_DURATION_HOURS * 3600, "channel_id": channel_id,
     }
     _save(data)
-    return (f"🔨 Лот `#{lot_id}`: {lot_title(data['lots'][str(lot_id)])}, старт {fmt_money(start_price)}"
-            f"{f', выкуп {fmt_money(buyout)}' if buyout else ''}. Торги {AUCTION_DURATION_HOURS} ч.")
+    return f"🔨 Лот `#{lot_id}` выставлен. Торги {AUCTION_DURATION_HOURS} ч.", data["lots"][str(lot_id)]
 
 
 def _settle(data: dict, lot: dict) -> str:
@@ -155,11 +167,11 @@ def cancel_lot(lot_id: int, user_id: int) -> str:
     return f"↩️ Лот `#{lot_id}` снят, карточка вернулась в коллекцию."
 
 
-def close_expired() -> list[tuple[int, str]]:
-    """Закриває прострочені лоти. Повертає [(channel_id, текст оголошення)]."""
+def close_expired() -> list[tuple[dict, str]]:
+    """Закриває прострочені лоти. Повертає [(лот, текст оголошення)]."""
     data = _load()
     now = time.time()
-    results = [(lot["channel_id"], _settle(data, lot)) for lot in list(data["lots"].values()) if lot["ends"] <= now]
+    results = [(lot, _settle(data, lot)) for lot in list(data["lots"].values()) if lot["ends"] <= now]
     if results:
         _save(data)
     return results
