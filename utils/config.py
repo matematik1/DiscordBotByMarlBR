@@ -27,26 +27,42 @@ XP_INTERCASE = 100
 # ---------------------------------------------------------------------------
 # Економіка та магазин
 # ---------------------------------------------------------------------------
-# Назва та символ валюти (використовуються в текстах бота)
-CURRENCY_NAME = "монет"
-CURRENCY_SYMBOL = "🪙"
+# Валюта. Назва йде в тексти бота, емодзі бот шукає на сервері за іменем
+# (наприклад :dota_coin: або :broodmother:). Якщо такого емодзі немає, показується запасний символ.
+CURRENCY_NAME = "Dota Coin"
+CURRENCY_EMOJI_NAME = "dota_coin"
+CURRENCY_FALLBACK_SYMBOL = "🪙"
 
 # Винагорода за DLE: чим менше спроб, тим більша нагорода.
 # нагорода = max(DLE_REWARD_MIN, DLE_REWARD_MAX - (спроби - 1) * DLE_REWARD_STEP)
-DLE_REWARD_MAX = 150
-DLE_REWARD_MIN = 50
-DLE_REWARD_STEP = 20
+DLE_REWARD_MAX = 250
+DLE_REWARD_MIN = 100
+DLE_REWARD_STEP = 30
 
-# Товари "ролі". role_id = 0 означає "ще не налаштовано": такий товар
-# показується в магазині, але купити його не можна.
-# Щоб налаштувати: впишіть справжній ID ролі, назву та ціну.
+# Монети за текстові повідомлення: від 0 до 2 за повідомлення від 10 символів.
+# Є окремий кулдаун і добовий ліміт, щоб це не ламало економіку.
+TEXT_COIN_MIN_LENGTH = 10          # мінімум символів (без пробілів)
+TEXT_COIN_COOLDOWN = 60            # секунд між нарахуваннями одному гравцю
+TEXT_COIN_CHOICES = [0, 1, 2]      # можливі значення нагороди
+TEXT_COIN_WEIGHTS = [50, 35, 15]   # імовірності (у відсотках) для кожного значення
+TEXT_COIN_DAILY_CAP = 40           # максимум монет за текст на добу
+
+# Знижка для тих, хто прив'язав Steam через /dota connect (у відсотках)
+VERIFIED_DISCOUNT_PERCENT = 10
+
+# Товари "ролі". role_id = 0 означає "ще не налаштовано": товар видно в магазині,
+# але купити його не можна. duration_days = None означає роль назавжди,
+# число означає тимчасову роль (бот сам її забере після закінчення).
+# Орієнтир цін: зарплата за ролі 455-2275 монет на добу, DLE до 250.
 SHOP_ROLES = [
-    {"key": "role_1", "role_id": 0, "name": "Роль 1 (замените)", "price": 500,
+    {"key": "role_1", "role_id": 0, "name": "Роль 1 (замените)", "price": 1500, "duration_days": None,
      "description": "Заглушка: впишите ID роли в utils/config.py"},
-    {"key": "role_2", "role_id": 0, "name": "Роль 2 (замените)", "price": 1000,
+    {"key": "role_2", "role_id": 0, "name": "Роль 2 (замените)", "price": 3000, "duration_days": None,
      "description": "Заглушка: впишите ID роли в utils/config.py"},
-    {"key": "role_3", "role_id": 0, "name": "Роль 3 (замените)", "price": 2500,
+    {"key": "role_3", "role_id": 0, "name": "Роль 3 (замените)", "price": 6000, "duration_days": None,
      "description": "Заглушка: впишите ID роли в utils/config.py"},
+    {"key": "color_7d", "role_id": 0, "name": "Цветная роль на 7 дней (замените)", "price": 600, "duration_days": 7,
+     "description": "Заглушка: впишите ID цветной роли в utils/config.py"},
 ]
 
 # Опитування (poll) за валюту
@@ -54,6 +70,14 @@ POLL_PRICE = 300            # ціна одного опитування
 POLL_DURATION_HOURS = 24    # скільки триває опитування
 POLL_MIN_OPTIONS = 2        # мінімум варіантів відповіді
 POLL_MAX_OPTIONS = 5        # максимум варіантів відповіді
+
+# Бустер досвіду: множник XP (текст і голос) на певний час
+XP_BOOST_PRICE = 500
+XP_BOOST_MULTIPLIER = 2
+XP_BOOST_HOURS = 24
+
+# Зміна свого нікнейму на сервері
+NICKNAME_PRICE = 300
 
 DOTA_POSITIONS = [
     "Pos 1 (Safe Lane Carry)", 

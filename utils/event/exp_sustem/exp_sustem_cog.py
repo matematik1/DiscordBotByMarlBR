@@ -4,6 +4,7 @@ import disnake
 from disnake.ext import commands
 
 from utils.event.exp_sustem.helpers import check_level_up
+from utils.economy.state import xp_multiplier
 from utils.storage import add_user_exp, update_user_exp_and_lvl
 
 class ExpSystem(commands.Cog):
@@ -51,6 +52,7 @@ class ExpSystem(commands.Cog):
             case _:
                 earned_xp = self.random_exp(17, 25)
             
+        earned_xp *= xp_multiplier(user_id)  # бустер з магазину
         user_data = add_user_exp(user_id, earned_xp, username=message.author.display_name)
 
         current_xp = user_data.get("xp", 0)

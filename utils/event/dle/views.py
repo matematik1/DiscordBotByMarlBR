@@ -6,7 +6,7 @@
 import disnake
 from disnake.ui import View
 
-from utils.config import CURRENCY_NAME, CURRENCY_SYMBOL
+from utils.economy.currency import fmt_money
 from utils.storage import add_user_money
 from . import storage
 from .game import HEROES_BY_ID, calc_reward, compare_heroes, ensure_daily_hero, find_hero
@@ -47,7 +47,7 @@ class DLEGuessModal(disnake.ui.Modal):
         reward_taken = storage.get_user_reward(user_id)
         if reward_taken is not None:
             await inter.response.send_message(
-                f"✅ Вы уже угадали героя сегодня и получили {reward_taken} {CURRENCY_SYMBOL}. Приходите завтра!",
+                f"✅ Вы уже угадали героя сегодня и получили {fmt_money(reward_taken)}. Приходите завтра!",
                 ephemeral=True,
             )
             return
@@ -78,13 +78,13 @@ class DLEGuessModal(disnake.ui.Modal):
 
             await inter.response.send_message(
                 f"🎉 Верно! Это **{target['championName']}**.\n"
-                f"Попыток: **{attempts}**. Награда: **{reward} {CURRENCY_SYMBOL}** ({CURRENCY_NAME}).",
+                f"Попыток: **{attempts}**. Награда: **{fmt_money(reward)}**.",
                 ephemeral=True,
             )
             if inter.channel is not None:
                 await inter.channel.send(
                     f"🏆 {inter.author.mention} угадал героя дня за **{attempts}** поп. "
-                    f"и получил **{reward} {CURRENCY_SYMBOL}**!"
+                    f"и получил **{fmt_money(reward)}**!"
                 )
             return
 

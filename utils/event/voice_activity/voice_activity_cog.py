@@ -4,6 +4,7 @@ import time
 from utils.event.exp_sustem.helpers import check_level_up 
 from utils.storage import add_user_exp, update_user_exp_and_lvl
 import random
+from utils.economy.state import xp_multiplier
 
 class VoiceActivity(commands.Cog):
     def __init__(self, bot: commands.Bot):
@@ -30,7 +31,7 @@ class VoiceActivity(commands.Cog):
                     user_id = member.id
                     # ✂️ УДАЛЕНО: строка last_check = self.cooldowns.get(user_id, 0), которая вызывала ошибку
 
-                    earned_xp = random.randint(1, 15)
+                    earned_xp = random.randint(1, 15) * xp_multiplier(user_id)  # бустер з магазину
                     user_data = add_user_exp(user_id, earned_xp, username=member.display_name)
 
                     current_xp = user_data.get("xp", 0)
