@@ -280,7 +280,7 @@ class ItemSelect(disnake.ui.StringSelect):
             custom_id="shop:item_select",
             options=[
                 disnake.SelectOption(
-                    label=f"{i['name']} · {final_price(user_id, i['price'])}"[:100],
+                    label=f"{i['name']} · {final_price(user_id, i['price'])} дота-коинов"[:100],
                     value=i["key"],
                     description=i["description"][:100],
                     emoji=i["emoji"],

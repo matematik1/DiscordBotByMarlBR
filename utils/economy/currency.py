@@ -25,3 +25,8 @@ def fmt_money(amount: int) -> str:
 
 def currency_name() -> str:
     return CURRENCY_NAME
+
+
+def fmt_plain(amount: int) -> str:
+    """Сума текстом без емодзі (для списків вибору, де кастомні емодзі не рендеряться)."""
+    return f"{int(amount):,}".replace(",", " ") + " дота-коинов"

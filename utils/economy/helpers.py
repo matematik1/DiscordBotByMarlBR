@@ -9,7 +9,7 @@ from utils.config import (
 )
 from utils.event.money_system.helpers import SALARY_CONFIG
 from utils.storage import get_all_money_data, get_user_money, get_user_steam_id
-from .currency import fmt_money
+from .currency import fmt_money, fmt_plain
 from .state import get_boost_expiry, get_server_boost_expiry
 
 
@@ -80,7 +80,7 @@ def rank_items() -> list[dict]:
         items.append({
             "kind": "rank", "key": f"rank_{tier}", "name": f"Ранг {RANK_NAMES.get(tier, tier)}",
             "price": RANK_PRICES[tier], "emoji": "🎖️", "role_id": role_id,
-            "description": f"Зарплата за этот ранг: {fmt_money(daily_salary(role_id))} в сутки.",
+            "description": f"Зарплата за этот ранг: {fmt_plain(daily_salary(role_id))} в сутки.",
         })
     return items
 
