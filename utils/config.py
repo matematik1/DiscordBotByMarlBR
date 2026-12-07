@@ -52,6 +52,28 @@ CARD_DAILY_COUNT = 1          # скільки карток дає безкош�
 CARD_RARITY_WEIGHTS = {"common": 65.49, "rare": 25, "epic": 8, "mythic": 1.5, "legendary": 0.01}   # шанси, %
 CARD_SELL_PRICES = {"common": 50, "rare": 150, "epic": 400, "mythic": 1000, "legendary": 10000}  # ціна за один дублікат
 
+# ---- Картки: гарант, стрік, бонуси, foil, обмін, крафт, події, паки, рейтинг ----
+# Гарант (pity): через скільки карток без рідкості (або вищої) вона випаде гарантовано; 0 = вимкнено
+CARD_PITY = {"epic": 20, "mythic": 100, "legendary": 0}
+# Стрік щоденних карток (цикл 30 днів): день -> нагорода ("coins", сума) | ("cards", кількість) | ("premium", кількість паків)
+CARD_STREAK_REWARDS = {3: ("coins", 200), 7: ("cards", 1), 14: ("coins", 1000), 30: ("premium", 1)}
+# Одноразові бонуси за колекцію: відсоток зібраних карток -> монети; повний набір рідкості -> монети
+CARD_COLLECTION_MILESTONES = {25: 1000, 50: 3000, 75: 8000, 100: 25000}
+CARD_SET_REWARDS = {"common": 1500, "rare": 3000, "epic": 6000, "mythic": 15000, "legendary": 50000}
+CARD_COMPLETE_ROLE_ID = 0     # роль-титул за 100% колекції (0 = не видавати)
+CARD_FOIL_CHANCE = 5          # шанс foil-версії на кожну картку, %
+CARD_TRADE_TIMEOUT = 300      # скільки секунд діє пропозиція обміну
+CARD_CRAFT_COST = {"common": 5, "rare": 5, "epic": 5}   # скільки зайвих копій потрібно для картки наступної рідкості
+CARD_FEATURED_CHANCE = 3      # шанс «героя тижня» в кожному слоті паку, %
+# Події: дати "ММ-ДД" (діапазон може переходити через Новий рік); daily_bonus = додаткові щоденні картки
+CARD_EVENTS = [{"name": "Новый год", "start": "12-20", "end": "01-10", "daily_bonus": 1}]
+CARD_PREMIUM_PRICE = 1500
+CARD_PREMIUM_MIN_RARITY = "rare"   # у преміум-паку не випадає нижче
+CARD_PREMIUM_EPIC_MULT = 3         # у скільки разів вищі шанси epic і вище в преміум-паку
+CARD_RANK_DAILY_MIN_TIER = 5       # ранг (ключ DOTA_RANK_ID) і вище отримує +1 щоденну картку
+CARD_RANK_DAILY_BONUS = 1
+CARD_SCORE = {"common": 1, "rare": 3, "epic": 8, "mythic": 20, "legendary": 100}   # очки рейтингу за унікальну картку
+
 # Готова анімація відкриття паку (зроблена в зовнішній програмі). Файли: <CARD_ANIMATION_DIR>/<рідкість>.gif|mp4|webm|mov,
 # де рідкість = за найкращою карткою паку (common, rare, epic, legendary, mythic), або default.* для всіх.
 # Якщо файлу немає (або він більший за ліміт), бот малює свою GIF-анімацію Pillow.

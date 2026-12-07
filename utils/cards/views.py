@@ -1,7 +1,7 @@
 """Інтерфейс карток: сторінки колекції та підтвердження продажу дублікатів."""
 import disnake
 
-from utils.config import CARD_PACK_PRICE
+from utils.config import CARD_PACK_PRICE, CARD_PREMIUM_PRICE
 from utils.economy.currency import fmt_money
 from utils.economy.helpers import final_price
 from .helpers import (
@@ -97,16 +97,17 @@ def sell_prompt(user_id: int, rarities: set[str] | None) -> str | None:
 class ResultView(_OwnerView):
     """Кнопки під результатом паку: швидкий продаж дублікатів з цього паку та «відкрити ще»."""
 
-    def __init__(self, owner_id: int, member: disnake.Member, hero_ids: set[int]):
+    def __init__(self, owner_id: int, member: disnake.Member, hero_ids: set[int], premium: bool = False):
         super().__init__(owner_id, timeout=180)
         self.member = member
         self.hero_ids = hero_ids
+        self.premium = premium
         _, coins = duplicates_value(owner_id, hero_ids=hero_ids)
         if coins:
             self.sell_btn.label = f"{coins} — Продать дубликаты"
         else:
             self.remove_item(self.sell_btn)  # дублікатів немає, кнопка не потрібна
-        self.again_btn.label = f"{final_price(owner_id, CARD_PACK_PRICE)} — Открыть ещё"
+        self.again_btn.label = f"{final_price(owner_id, CARD_PREMIUM_PRICE if premium else CARD_PACK_PRICE)} — Открыть ещё"
 
     @disnake.ui.button(style=disnake.ButtonStyle.success, emoji="💰", label="Продать")
     async def sell_btn(self, button: disnake.ui.Button, inter: disnake.MessageInteraction):
@@ -119,11 +120,11 @@ class ResultView(_OwnerView):
     @disnake.ui.button(style=disnake.ButtonStyle.primary, emoji="🎁", label="Открыть ещё")
     async def again_btn(self, button: disnake.ui.Button, inter: disnake.MessageInteraction):
         await inter.response.defer()
-        reply = await open_pack(self.member)
+        reply = await open_pack(self.member, self.premium)
         if reply.text:
             await inter.followup.send(reply.text, ephemeral=True)
             return
         # Новий пак відкриваємо окремим повідомленням, щоб старий результат лишився
         message = await inter.followup.send(embed=disnake.Embed(title="⏳ Открываем пак...", color=disnake.Color.dark_grey()))
-        view = ResultView(self.owner_id, self.member, {c.hero_id for c in reply.cards})
+        view = ResultView(self.owner_id, self.member, {c.hero_id for c in reply.cards}, self.premium)
         view.message = await play_open_animation(lambda **kw: message.edit(**kw), reply, view)

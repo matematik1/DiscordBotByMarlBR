@@ -1,12 +1,14 @@
 """Логіка карток: відкриття паків, щоденний пак, колекція, продаж дублікатів, embed-и."""
 import asyncio
 import os
+import random
 from dataclasses import dataclass
 
 import disnake
 from PIL import Image, ImageSequence
 
 from utils.config import (
+    CARD_CRAFT_COST, CARD_FEATURED_CHANCE, CARD_FOIL_CHANCE, CARD_PREMIUM_MIN_RARITY, CARD_PITY, CARD_PREMIUM_PRICE, CARD_SCORE, CARD_STREAK_REWARDS, CARD_RANK_DAILY_BONUS, CARD_RANK_DAILY_MIN_TIER, DOTA_RANK_ID,
     CARD_ANIMATION_BY_RARITY, CARD_ANIMATION_DIR, CARD_ANIMATION_EMBED_COLOR, CARD_ANIMATION_MAX_MB, CARD_ANIMATION_VIDEO_SECONDS, CARD_DAILY_COUNT,
     CARD_PACK_PRICE, CARD_PACK_SIZE, CARD_RARITY_WEIGHTS, CARD_SELL_PRICES,
 )
@@ -15,9 +17,11 @@ from utils.economy.helpers import final_price, get_balance, price_text
 from utils.event.dle.storage import current_date
 from utils.storage import add_user_money, try_spend_money
 from . import storage
+from .rewards import advance_streak, check_collection_rewards, describe_reward, next_streak_reward
+from .rolls import active_event, featured_hero, roll_pack
 from .data import (
     ATTRIBUTE_RU, CARDS, CARDS_BY_RARITY, RARITIES, RARITY_COLOR, RARITY_EMOJI, RARITY_RU,
-    Card, rarity_rank, roll_card,
+    Card, rarity_rank,
 )
 from .render import album_pages, card_png, pack_png, render_album, render_open_gif
 
@@ -30,6 +34,8 @@ class CardReply:
     ephemeral: bool = False
     cards: list | None = None        # картки паку (для анімації відкриття)
     lines: list | None = None        # рядки опису карток у порядку паку
+    foils: list | None = None        # які картки пака foil
+    premium: bool = False            # преміум-пак (для кнопки «Открыть ещё»)
 
 
 def _error(text: str) -> CardReply:
@@ -41,26 +47,32 @@ def _sorted_cards(ids) -> list[Card]:
     return sorted((CARDS[i] for i in ids), key=lambda c: (-rarity_rank(c.rarity), c.name))
 
 
-def _pack_embed(title: str, cards: list[Card], is_new: dict[int, bool], user_id: int) -> tuple[disnake.Embed, list[str]]:
+def _pack_embed(title: str, cards: list[Card], foils: list[bool], is_new: dict[int, bool], user_id: int,
+                bonus: list[str]) -> tuple[disnake.Embed, list[str]]:
     lines = []
-    for card in cards:
+    for card, foil in zip(cards, foils):
         mark = "🆕 новая" if is_new.get(card.hero_id) else "дубликат"
-        lines.append(f"{RARITY_EMOJI[card.rarity]} **{card.name}** · {RARITY_RU[card.rarity]} ({mark})")
+        lines.append(f"{RARITY_EMOJI[card.rarity]} **{card.name}** · {RARITY_RU[card.rarity]}"
+                     f"{' · ✨ FOIL' if foil else ''} ({mark})")
         is_new[card.hero_id] = False  # повторна картка в тому ж паці вже дубль
     best = max(cards, key=lambda c: rarity_rank(c.rarity))
     embed = disnake.Embed(title=title, description="Вы получили:\n" + "\n".join(lines), color=disnake.Color.from_rgb(*RARITY_COLOR[best.rarity]))
+    if bonus:
+        embed.add_field(name="🎉 Бонусы", value="\n".join(bonus), inline=False)
     embed.set_image(url="attachment://pack.png")
-    embed.set_footer(text=f"Коллекция: {len(storage.get_collection(user_id))}/{len(CARDS)} · Баланс: {fmt_plain(get_balance(user_id))}")
+    embed.set_footer(text=f"Коллекция: {len(storage.owned_ids(user_id))}/{len(CARDS)} · Баланс: {fmt_plain(get_balance(user_id))}")
     return embed, lines
 
 
-async def _grant(user_id: int, count: int, title: str) -> CardReply:
-    """Розігрує картки, додає в колекцію й малює зображення (Pillow в окремому потоці)."""
-    cards = [roll_card() for _ in range(count)]
-    is_new = storage.add_cards(user_id, [c.hero_id for c in cards])
-    image = await asyncio.to_thread(pack_png, cards)
-    embed, lines = _pack_embed(title, cards, is_new, user_id)
-    return CardReply(embed=embed, file=disnake.File(image, filename="pack.png"), cards=cards, lines=lines)
+async def _grant(member: disnake.Member, rolls: list[tuple[Card, bool]], title: str, bonus: list[str] | None = None) -> CardReply:
+    """Додає картки в колекцію, перевіряє бонуси колекції й малює зображення (Pillow в окремому потоці)."""
+    cards = [c for c, _ in rolls]
+    foils = [f for _, f in rolls]
+    is_new = storage.add_cards(member.id, [c.hero_id for c in cards], foils)
+    bonus = list(bonus or []) + await check_collection_rewards(member)
+    image = await asyncio.to_thread(pack_png, cards, 3, foils)
+    embed, lines = _pack_embed(title, cards, foils, is_new, member.id, bonus)
+    return CardReply(embed=embed, file=disnake.File(image, filename="pack.png"), cards=cards, lines=lines, foils=foils)
 
 
 # ---------- Анімація відкриття ----------
@@ -126,43 +138,76 @@ async def play_open_animation(edit, reply: CardReply, view: disnake.ui.View | No
     return await edit(content=None, embed=reply.embed, file=reply.file, attachments=[], view=view or disnake.utils.MISSING)
 
 
-async def open_pack(member: disnake.Member) -> CardReply:
-    """Купує й відкриває пак за монети (з урахуванням знижки верифікованих)."""
-    price = final_price(member.id, CARD_PACK_PRICE)
+async def open_pack(member: disnake.Member, premium: bool = False) -> CardReply:
+    """Купує й відкриває пак (звичайний або преміум) за монети, з урахуванням знижки верифікованих."""
+    price = final_price(member.id, CARD_PREMIUM_PRICE if premium else CARD_PACK_PRICE)
     if not try_spend_money(member.id, price, member.display_name):
         return _error(f"❌ Не хватает монет. Пак стоит {fmt_money(price)}, у вас {fmt_money(get_balance(member.id))}.")
     try:
-        return await _grant(member.id, CARD_PACK_SIZE, "Результаты открытия пака")
+        reply = await _grant(member, roll_pack(member.id, CARD_PACK_SIZE, premium),
+                             "Результаты открытия премиум-пака" if premium else "Результаты открытия пака")
+        reply.premium = premium
+        return reply
     except Exception:
         # Якщо щось зламалося до видачі карток, повертаємо гроші
         add_user_money(member.id, price, member.display_name)
         raise
 
 
+def _rank_bonus(member: disnake.Member) -> int:
+    """Додаткові щоденні картки за ранг Dota (роль рангу CARD_RANK_DAILY_MIN_TIER і вище)."""
+    role_ids = {r.id for r in getattr(member, "roles", [])}
+    return CARD_RANK_DAILY_BONUS if any(
+        tier >= CARD_RANK_DAILY_MIN_TIER and rid in role_ids for tier, rid in DOTA_RANK_ID.items()) else 0
+
+
 async def open_daily(member: disnake.Member) -> CardReply:
-    """Безкоштовний щоденний пак (раз на добу за київським часом)."""
+    """Безкоштовний щоденний пак (раз на добу за київським часом): стрік, ранг і подія додають картки."""
     today = current_date()
     if storage.get_last_daily(member.id) == today:
         return _error("⏳ Бесплатная карточка уже получена сегодня. Приходите завтра!")
     storage.set_last_daily(member.id, today)
-    return await _grant(member.id, CARD_DAILY_COUNT, "Результаты: ежедневная карточка")
+    count = CARD_DAILY_COUNT
+    bonus: list[str] = []
+    event = active_event()
+    if event and event.get("daily_bonus"):
+        count += event["daily_bonus"]
+        bonus.append(f"🎄 Событие «{event['name']}»: +{event['daily_bonus']} карточка")
+    if rank_extra := _rank_bonus(member):
+        count += rank_extra
+        bonus.append(f"🎖️ Бонус за ранг Dota: +{rank_extra} карточка")
+    streak, reward = advance_streak(member.id, today)
+    bonus.append(f"🔥 Стрик: {streak} дн.")
+    rolls = roll_pack(member.id, count)
+    if reward:
+        kind, value = reward
+        if kind == "coins":
+            add_user_money(member.id, value, member.display_name)
+        elif kind == "cards":
+            rolls += roll_pack(member.id, value)
+        elif kind == "premium":
+            rolls += roll_pack(member.id, CARD_PACK_SIZE * value, premium=True)
+        bonus.append(f"🎁 Награда за стрик: {describe_reward(reward)}")
+    return await _grant(member, rolls, "Результаты: ежедневная награда", bonus)
 
 
 async def build_collection(member: disnake.Member, page: int = 0) -> tuple[disnake.Embed, disnake.File, int]:
     """Сторінка колекції як зображення-альбом. Повертає (embed, файл, кількість сторінок)."""
     owned = storage.get_collection(member.id)
+    foils = storage.get_foils(member.id)
     pages = album_pages()
     page = min(max(page, 0), pages - 1)
+    have = set(owned) | set(foils)
     progress = "  ".join(
-        f"{RARITY_EMOJI[r]} {sum(1 for c in CARDS_BY_RARITY[r] if c.hero_id in owned)}/{len(CARDS_BY_RARITY[r])}"
+        f"{RARITY_EMOJI[r]} {sum(1 for c in CARDS_BY_RARITY[r] if c.hero_id in have)}/{len(CARDS_BY_RARITY[r])}"
         for r in RARITIES
     )
     embed = disnake.Embed(
         title=f"🃏 Коллекция: {member.display_name}",
-        description=f"Собрано **{len(owned)}/{len(CARDS)}**\n{progress}",
+        description=f"Собрано **{len(have)}/{len(CARDS)}** · ✨ foil: {len(foils)}\n{progress}",
         color=disnake.Color.blurple(),
     )
-    image = await asyncio.to_thread(render_album, owned, page)
+    image = await asyncio.to_thread(render_album, owned, page, foils)
     embed.set_image(url="attachment://album.png")
     embed.set_thumbnail(url=member.display_avatar.url)
     embed.set_footer(text=f"Страница {page + 1}/{pages} · закрытые карточки ещё не собраны")
@@ -179,12 +224,14 @@ async def show_card(member: disnake.Member, query: str) -> CardReply:
         return _error(f"❌ Герой не найден.{hint}")
     card = CARDS.get(hero["heroId"])
     count = storage.get_collection(member.id).get(hero["heroId"], 0)
-    if card is None or count == 0:
+    foil = storage.get_foils(member.id).get(hero["heroId"], 0) > 0
+    if card is None or (count == 0 and not foil):
         return _error(f"❌ У вас нет карточки **{hero['championName']}**.")
-    image = await asyncio.to_thread(card_png, card, count)
+    image = await asyncio.to_thread(card_png, card, count, foil and count == 0)
     embed = disnake.Embed(
         title=f"{RARITY_EMOJI[card.rarity]} {card.name}",
-        description=f"{RARITY_RU[card.rarity]} · {ATTRIBUTE_RU.get(card.attribute, card.attribute)}\nКопий: **{count}**",
+        description=f"{RARITY_RU[card.rarity]} · {ATTRIBUTE_RU.get(card.attribute, card.attribute)}\nКопий: **{count}**"
+                    + (" · ✨ есть FOIL" if foil else ""),
         color=disnake.Color.from_rgb(*RARITY_COLOR[card.rarity]),
     )
     embed.set_image(url="attachment://card.png")
@@ -223,9 +270,87 @@ def build_info_embed(user_id: int) -> disnake.Embed:
     return disnake.Embed(
         title="🃏 Карточки героев Dota",
         description=(
-            f"Пак: **{CARD_PACK_SIZE}** карточки за {price_text(user_id, CARD_PACK_PRICE)}.\n"
-            f"Раз в сутки бесплатно {CARD_DAILY_COUNT} карточка.\n\n{chances}\n\n"
-            "`/cards open` · `/cards daily` · `/cards collection` · `/cards view` · `/cards sell`"
+            f"Пак: **{CARD_PACK_SIZE}** карточки за {price_text(user_id, CARD_PACK_PRICE)}, "
+            f"премиум (минимум «{RARITY_RU[CARD_PREMIUM_MIN_RARITY]}», больше шанс на epic+) за {price_text(user_id, CARD_PREMIUM_PRICE)}.\n"
+            f"Раз в сутки бесплатно {CARD_DAILY_COUNT} карточка + бонусы за стрик. Шанс foil: {CARD_FOIL_CHANCE}%.\n\n{chances}\n\n"
+            "`/cards open` · `daily` · `collection` · `view` · `sell` · `craft` · `trade` · `top` · `profile` · `auction`"
         ),
         color=disnake.Color.gold(),
     )
+
+
+
+# ---------- Крафт, рейтинг, профіль ----------
+def next_rarity(rarity: str) -> str | None:
+    """Наступна рідкість (None для найвищої)."""
+    index = RARITIES.index(rarity) + 1
+    return RARITIES[index] if index < len(RARITIES) else None
+
+
+async def craft(member: disnake.Member, rarity: str) -> CardReply:
+    """Крафт: зайві копії однієї рідкості → випадкова картка наступної рідкості."""
+    need, target = CARD_CRAFT_COST.get(rarity), next_rarity(rarity)
+    if not need or not target:
+        return _error(f"❌ Карточки редкости «{RARITY_RU[rarity]}» нельзя крафтить.")
+    if not storage.take_duplicates(member.id, rarity, need):
+        have = sum(n - 1 for h, n in storage.get_collection(member.id).items() if CARDS[h].rarity == rarity and n > 1)
+        return _error(f"❌ Нужно {need} лишних копий редкости «{RARITY_RU[rarity]}», у вас {have}.")
+    card = random.choice(CARDS_BY_RARITY[target])
+    is_new = storage.add_cards(member.id, [card.hero_id])
+    bonus = await check_collection_rewards(member)
+    image = await asyncio.to_thread(card_png, card)
+    embed = disnake.Embed(
+        title="⚒️ Крафт",
+        description=f"{need} × {RARITY_EMOJI[rarity]} → {RARITY_EMOJI[target]} **{card.name}** ({RARITY_RU[target]}) "
+                    f"· {'🆕 новая' if is_new[card.hero_id] else 'дубликат'}",
+        color=disnake.Color.from_rgb(*RARITY_COLOR[target]),
+    )
+    if bonus:
+        embed.add_field(name="🎉 Бонусы", value="\n".join(bonus), inline=False)
+    embed.set_image(url="attachment://craft.png")
+    return CardReply(embed=embed, file=disnake.File(image, filename="craft.png"))
+
+
+def collection_score(hero_ids: set[int]) -> int:
+    """Очки колекціонера: сума очок за рідкість унікальних карток."""
+    return sum(CARD_SCORE[CARDS[h].rarity] for h in hero_ids)
+
+
+def build_top_embed(viewer_id: int) -> disnake.Embed:
+    """Рейтинг колекціонерів за очками (топ-10 і місце того, хто питає)."""
+    ranking = sorted(((collection_score(ids), len(ids), uid) for uid, ids in storage.all_collections().items()),
+                     reverse=True)
+    medals = ["🥇", "🥈", "🥉"]
+    lines = [f"{medals[i] if i < 3 else f'`{i + 1}.`'} <@{uid}> · **{score}** очк. · {unique}/{len(CARDS)}"
+             for i, (score, unique, uid) in enumerate(ranking[:10])]
+    place = next((i + 1 for i, (_, _, uid) in enumerate(ranking) if uid == viewer_id), None)
+    embed = disnake.Embed(title="🏆 Рейтинг коллекционеров", description="\n".join(lines) or "Пока пусто.",
+                          color=disnake.Color.gold())
+    embed.set_footer(text=(f"Ваше место: #{place}" if place else "Вас пока нет в рейтинге")
+                     + " · очки: " + ", ".join(f"{RARITY_RU[r]} {CARD_SCORE[r]}" for r in RARITIES))
+    return embed
+
+
+def build_profile_embed(member: disnake.Member) -> disnake.Embed:
+    """Профіль колекціонера: гарант, стрік, прогрес, бонуси, герой тижня та подія."""
+    owned = storage.owned_ids(member.id)
+    pity = storage.get_pity(member.id)
+    streak, last = storage.get_streak(member.id)
+    embed = disnake.Embed(title=f"🃏 Профиль: {member.display_name}", color=disnake.Color.blurple())
+    embed.add_field(name="Коллекция", value=f"{len(owned)}/{len(CARDS)} · ✨ foil: {len(storage.get_foils(member.id))}\n"
+                                            f"Очки: **{collection_score(owned)}**")
+    pity_lines = [f"{RARITY_EMOJI[r]} {RARITY_RU[r]}+: {pity[r]}/{n}" for r, n in CARD_PITY.items() if n]
+    embed.add_field(name="Гарантия (карточек до)", value="\n".join(pity_lines) or "выключена")
+    next_reward = next_streak_reward(streak) if CARD_STREAK_REWARDS else None
+    embed.add_field(name="Стрик", value=f"🔥 {streak} дн." + (f"\nСледующая награда через {next_reward[0]} дн.: "
+                                                           f"{describe_reward(next_reward[1])}" if next_reward else ""))
+    featured, event = featured_hero(), active_event()
+    extra = f"⭐ Герой недели: **{featured.name}** (шанс {CARD_FEATURED_CHANCE}% в каждом слоте)" if featured else ""
+    if event:
+        extra += f"\n🎄 Событие: **{event['name']}**"
+    if extra:
+        embed.add_field(name="События", value=extra, inline=False)
+    claimed = storage.get_claimed(member.id)
+    embed.set_footer(text=f"Получено бонусов за коллекцию: {len(claimed)}")
+    embed.set_thumbnail(url=member.display_avatar.url)
+    return embed

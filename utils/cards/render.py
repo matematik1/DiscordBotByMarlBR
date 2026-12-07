@@ -107,7 +107,19 @@ def _draw_stars(draw: ImageDraw.ImageDraw, right: int, cy: int, count: int, colo
         draw.polygon(_star_points(cx, cy, size), fill=color + (255,), outline=_mix(color, (0, 0, 0), 0.5) + (255,))
 
 
-def render_card(card: Card, count: int = 0) -> Image.Image:
+def _holo(size: tuple[int, int], alpha: int) -> Image.Image:
+    """Райдужний голографічний відблиск для foil-карток."""
+    import colorsys
+    w, h = size
+    layer = Image.new("RGBA", size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    for k in range(-h, w + h, 6):
+        r, g, b = colorsys.hsv_to_rgb(((k + h) % 260) / 260, 0.55, 1.0)
+        d.line([(k, h), (k + h, 0)], fill=(int(r * 255), int(g * 255), int(b * 255), alpha), width=7)
+    return layer
+
+
+def render_card(card: Card, count: int = 0, foil: bool = False) -> Image.Image:
     """Картка: єдиний шаблон (темне тіло, рамка кольору рідкості, червоні акценти і логотип як в анімації паку)."""
     from .data import ATTRIBUTE_SHORT
     color = RARITY_COLOR[card.rarity]
@@ -141,7 +153,8 @@ def render_card(card: Card, count: int = 0) -> Image.Image:
     draw.text((34, 384), ATTRIBUTE_SHORT.get(card.attribute, "?"), font=_font(15), fill=light, anchor="lm")
     stars = RARITIES.index(card.rarity) + 1
     _draw_stars(draw, CARD_W - 34, 384, stars, color)
-    draw.text((CARD_W // 2, 384), "DOTA 2", font=_font(13), fill=(150, 150, 160), anchor="mm")
+    draw.text((CARD_W // 2, 384), "FOIL" if foil else "DOTA 2", font=_font(13),
+              fill=(255, 224, 120) if foil else (150, 150, 160), anchor="mm")
 
     # Відблиск для двох найвищих рідкостей: світла діагональ поверх усієї картки
     if card.rarity in ("mythic", "legendary"):
@@ -150,6 +163,9 @@ def render_card(card: Card, count: int = 0) -> Image.Image:
         for k in range(0, 90, 3):
             sd.line([(CARD_W - 60 + k - 150, CARD_H), (CARD_W - 60 + k + 150, 0)], fill=(255, 255, 255, max(0, 34 - abs(k - 45) // 2)), width=3)
         img.alpha_composite(sheen)
+
+    if foil:
+        img.alpha_composite(_holo(img.size, 55))
 
     if count > 1:
         draw.rounded_rectangle((CARD_W - 62, 316 - 40, CARD_W - 28, 316 - 12), radius=8, fill=(0, 0, 0, 215))
@@ -180,20 +196,20 @@ def render_back(rarity: str | None, dim: float = 0.0) -> Image.Image:
     return _finish(img)
 
 
-def card_png(card: Card, count: int = 0) -> io.BytesIO:
+def card_png(card: Card, count: int = 0, foil: bool = False) -> io.BytesIO:
     buffer = io.BytesIO()
-    render_card(card, count).save(buffer, format="PNG")
+    render_card(card, count, foil).save(buffer, format="PNG")
     buffer.seek(0)
     return buffer
 
 
-def pack_png(cards: list[Card], columns: int = 3) -> io.BytesIO:
+def pack_png(cards: list[Card], columns: int = 3, foils: list[bool] | None = None) -> io.BytesIO:
     """Картки паку сіткою (до `columns` у рядку) на прозорому фоні."""
     cols = min(len(cards), columns)
     rows = -(-len(cards) // columns)
     strip = Image.new("RGBA", (CARD_W * cols + GAP * (cols - 1), CARD_H * rows + GAP * (rows - 1)), (0, 0, 0, 0))
     for i, card in enumerate(cards):
-        strip.paste(render_card(card), ((i % columns) * (CARD_W + GAP), (i // columns) * (CARD_H + GAP)))
+        strip.paste(render_card(card, foil=bool(foils and foils[i])), ((i % columns) * (CARD_W + GAP), (i // columns) * (CARD_H + GAP)))
     buffer = io.BytesIO()
     strip.save(buffer, format="PNG")
     buffer.seek(0)
@@ -211,6 +227,11 @@ def _album_face(card: Card) -> Image.Image:
     return render_card(card).resize((_AL_W, _AL_H), Image.Resampling.LANCZOS)
 
 
+@lru_cache(maxsize=256)
+def _album_foil(card: Card) -> Image.Image:
+    return render_card(card, foil=True).resize((_AL_W, _AL_H), Image.Resampling.LANCZOS)
+
+
 @lru_cache(maxsize=8)
 def _album_back(rarity: str) -> Image.Image:
     return render_back(rarity, dim=0.45).resize((_AL_W, _AL_H), Image.Resampling.LANCZOS)
@@ -221,7 +242,7 @@ def album_pages() -> int:
     return max(1, -(-len(CATALOG) // ALBUM_PER_PAGE))
 
 
-def render_album(owned: dict[int, int], page: int) -> io.BytesIO:
+def render_album(owned: dict[int, int], page: int, foils: dict[int, int] | None = None) -> io.BytesIO:
     """Сторінка альбому: зібрані картки повністю, незібрані закриті рубашкою; підпис «№ Ім'я» під кожною."""
     from .data import CARD_NUMBER, CATALOG
     chunk = CATALOG[page * ALBUM_PER_PAGE:(page + 1) * ALBUM_PER_PAGE]
@@ -233,8 +254,12 @@ def render_album(owned: dict[int, int], page: int) -> io.BytesIO:
     for i, card in enumerate(chunk):
         x = _AL_GAP + (i % ALBUM_COLS) * (_AL_W + _AL_GAP)
         y = _AL_GAP + (i // ALBUM_COLS) * (_AL_H + _AL_CAP + _AL_GAP)
-        count = owned.get(card.hero_id, 0)
-        canvas.alpha_composite(_album_face(card) if count else _album_back(card.rarity), (x, y))
+        foil = bool(foils and foils.get(card.hero_id))
+        count = owned.get(card.hero_id, 0) + (foils or {}).get(card.hero_id, 0)
+        canvas.alpha_composite(_album_face(card) if owned.get(card.hero_id) else _album_foil(card) if foil
+                               else _album_back(card.rarity), (x, y))
+        if foil:  # золота зірка в куті: у гравця є foil-версія
+            draw.polygon(_star_points(x + _AL_W - 14, y + _AL_H - 14, 9), fill=(255, 224, 120, 255), outline=(120, 80, 10, 255))
         label = f"#{CARD_NUMBER[card.hero_id]:03d} {card.name}" + (f" x{count}" if count > 1 else "")
         color = (235, 235, 240) if count else (120, 120, 130)
         font = _font(12)
@@ -348,7 +373,7 @@ def _rounded(img: Image.Image) -> Image.Image:
     return out
 
 
-def render_open_gif(cards: list[Card]) -> tuple[io.BytesIO, float]:
+def render_open_gif(cards: list[Card], foils: list[bool] | None = None) -> tuple[io.BytesIO, float]:
     """GIF відкриття паку: трясіння, відрив верхівки, картки виїжджають сорочкою догори і перевертаються.
 
     Повертає (буфер GIF, тривалість у секундах). Колір паку і спалаху задає найрідкісніша картка.
@@ -357,7 +382,8 @@ def render_open_gif(cards: list[Card]) -> tuple[io.BytesIO, float]:
     n = len(cards)
     width = max(n * (_GIF_CARD_W + _GIF_GAP) + _GIF_GAP, 360)
     best_color = NEUTRAL_COLOR  # колір пака і спалаху однаковий, рідкість видно лише після переворота
-    faces = [_rounded(render_card(c).resize((_GIF_CARD_W, _GIF_CARD_H), Image.Resampling.LANCZOS)) for c in cards]
+    faces = [_rounded(render_card(c, foil=bool(foils and foils[i])).resize((_GIF_CARD_W, _GIF_CARD_H), Image.Resampling.LANCZOS))
+             for i, c in enumerate(cards)]
     backs = [_rounded(_card_back()) for _ in cards]
     slots = [(width - (n * _GIF_CARD_W + (n - 1) * _GIF_GAP)) // 2 + i * (_GIF_CARD_W + _GIF_GAP) for i in range(n)]
     pack_top = (_GIF_H - _PACK_H) // 2
