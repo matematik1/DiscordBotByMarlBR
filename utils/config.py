@@ -17,6 +17,7 @@ SANE_ROLE_ID = 1554108302722334730
 TROLL_ROLE_ID = 1554576489150947552
 SECOND_BOT_ID = 1552209934551224400
 VERIFICATION_ROLE_ID = 1543689985981546587
+GENERAL_CHAT_ID = 1543687733954875434   # загальний чат: сюди бот пише про буст для всього сервера
 VOICE_ACTIVITY_CHANNEL_ID = 1555205750912065646
 STEAM_API_KEY = os.getenv("STEAM_API_KEY")
 STRATZ_API_KEY = os.getenv("STRATZ_API_KEY")
@@ -54,26 +55,19 @@ TEXT_COIN_DAILY_CAP = 40           # максимум монет за текст
 # Знижка для тих, хто прив'язав Steam через /dota connect (у відсотках)
 VERIFIED_DISCOUNT_PERCENT = 10
 
-# Звичайні товари-ролі (косметика тощо). role_id = 0 означає "ще не налаштовано":
-# товар видно в магазині, але купити його не можна. duration_days = None означає роль
+# Звичайні товари-ролі (косметика тощо). Поки список порожній: заглушки прибрано.
+# Щоб додати роль, додайте словник у список. duration_days = None означає роль
 # назавжди, число означає тимчасову роль (бот сам її забере після закінчення).
-SHOP_ROLES = [
-    {"key": "role_1", "role_id": 0, "name": "Роль 1 (замените)", "price": 3000, "duration_days": None,
-     "description": "Заглушка: впишите ID роли в utils/config.py"},
-    {"key": "role_2", "role_id": 0, "name": "Роль 2 (замените)", "price": 6000, "duration_days": None,
-     "description": "Заглушка: впишите ID роли в utils/config.py"},
-    {"key": "role_3", "role_id": 0, "name": "Роль 3 (замените)", "price": 10000, "duration_days": None,
-     "description": "Заглушка: впишите ID роли в utils/config.py"},
-    {"key": "color_7d", "role_id": 0, "name": "Цветная роль на 7 дней (замените)", "price": 1500, "duration_days": 7,
-     "description": "Заглушка: впишите ID цветной роли в utils/config.py"},
-]
+# Приклад:
+#   {"key": "color_7d", "role_id": 123456789012345678, "name": "Цветная роль",
+#    "price": 1500, "duration_days": 7, "description": "Яркий цвет ника на неделю"}
+SHOP_ROLES = []
 
-# Ролі рангів Dota можна отримати за прив'язку Steam або купити. Назви за рівнями рангу
-# (ID ролей беруться з DOTA_RANK_ID нижче). Ціна рахується автоматично: скільки ця роль
-# заробляє зарплатою за RANK_PRICE_DAYS днів (дані з SALARY_CONFIG).
+# Ролі рангів Dota можна отримати за прив'язку Steam або купити. Назви й ціни за
+# рівнями рангу (ID ролей беруться з DOTA_RANK_ID нижче).
 RANK_NAMES = {1: "RECRUT", 2: "SENTRY", 3: "GUARDIAN", 4: "ARCHON",
               5: "LEGEND", 6: "ANCIENT", 7: "DIVINE", 8: "IMMORTAL"}
-RANK_PRICE_DAYS = 7
+RANK_PRICES = {1: 5000, 2: 6000, 3: 7000, 4: 11000, 5: 12000, 6: 13000, 7: 15000, 8: 20000}
 
 # Опитування (poll) за валюту
 POLL_PRICE = 600            # ціна одного опитування
@@ -84,7 +78,7 @@ POLL_MAX_OPTIONS = 5        # максимум варіантів відпові
 # Бустери досвіду: множник XP (текст і голос). Ціни для себе за кількість годин;
 # для всього сервера ціна в XP_BOOST_SERVER_MULTIPLIER разів більша за той самий термін.
 XP_BOOST_MULTIPLIER = 2
-XP_BOOST_PRICES_SELF = {1: 210, 3: 630, 24: 5000}
+XP_BOOST_PRICES_SELF = {1: 300, 3: 800, 24: 4000}
 XP_BOOST_SERVER_MULTIPLIER = 10
 
 # Зміна свого нікнейму на сервері

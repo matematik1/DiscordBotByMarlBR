@@ -4,7 +4,7 @@ import time
 import disnake
 
 from utils.config import (
-    DOTA_RANK_ID, NICKNAME_PRICE, POLL_PRICE, RANK_NAMES, RANK_PRICE_DAYS, SHOP_ROLES,
+    DOTA_RANK_ID, NICKNAME_PRICE, POLL_PRICE, RANK_NAMES, RANK_PRICES, SHOP_ROLES,
     VERIFIED_DISCOUNT_PERCENT, XP_BOOST_MULTIPLIER, XP_BOOST_PRICES_SELF, XP_BOOST_SERVER_MULTIPLIER,
 )
 from utils.event.money_system.helpers import SALARY_CONFIG
@@ -68,20 +68,19 @@ def build_balance_embed(member: disnake.Member) -> disnake.Embed:
     return embed
 
 
-def weekly_salary(role_id: int) -> int:
-    """Скільки роль заробляє зарплатою за RANK_PRICE_DAYS днів (за SALARY_CONFIG)."""
-    per_day = sum(e["amount"] for e in SALARY_CONFIG if int(e["role_id"]) == int(role_id))
-    return per_day * RANK_PRICE_DAYS
+def daily_salary(role_id: int) -> int:
+    """Скільки роль приносить зарплатою за добу (за SALARY_CONFIG)."""
+    return sum(e["amount"] for e in SALARY_CONFIG if int(e["role_id"]) == int(role_id))
 
 
 def rank_items() -> list[dict]:
-    """Ролі рангів Dota. Ціна = тижневий заробіток цієї ролі."""
+    """Ролі рангів Dota. Ціни беруться з RANK_PRICES у конфігу."""
     items = []
     for tier, role_id in sorted(DOTA_RANK_ID.items()):
         items.append({
             "kind": "rank", "key": f"rank_{tier}", "name": f"Ранг {RANK_NAMES.get(tier, tier)}",
-            "price": weekly_salary(role_id), "emoji": "🎖️", "role_id": role_id,
-            "description": f"Окупается за {RANK_PRICE_DAYS} дн.: столько зарплаты приносит роль.",
+            "price": RANK_PRICES[tier], "emoji": "🎖️", "role_id": role_id,
+            "description": f"Зарплата за этот ранг: {fmt_money(daily_salary(role_id))} в сутки.",
         })
     return items
 
@@ -117,7 +116,7 @@ def page_items(page: str) -> list[dict]:
     items = [
         {"kind": "role", "key": r["key"], "name": r["name"], "price": r["price"], "emoji": "🎭",
          "description": r["description"], "role": r}
-        for r in SHOP_ROLES
+        for r in SHOP_ROLES if r["role_id"]  # ролі без ID (заглушки) не показуємо
     ]
     items += [
         {"kind": "poll", "key": "poll", "name": "Опрос", "price": POLL_PRICE, "emoji": "📊",
@@ -136,7 +135,7 @@ PAGE_TITLES = {
 PAGE_HINTS = {
     "main": "Нажмите кнопку нужного товара. Ранги Dota и бусты опыта на отдельных страницах.",
     "ranks": "Ранги можно получить бесплатно за привязку Steam (/dota connect) или купить. "
-             "Цена равна заработку роли за неделю. При покупке выше текущего ранга списывается только разница, "
+             "При покупке выше текущего ранга списывается только разница, "
              "старый ранг снимается.",
     "boosts": "Бусты не складываются: действует один множитель. Буст сервера публично объявляется в канале.",
 }
@@ -154,12 +153,8 @@ def build_shop_embed(user_id: int, page: str = "main") -> disnake.Embed:
     )
     for item in page_items(page):
         extra = ""
-        if item["kind"] == "role":
-            role = item["role"]
-            if role.get("duration_days"):
-                extra += f" · на {role['duration_days']} дн."
-            if not role["role_id"]:
-                extra += " *(скоро в продаже)*"
+        if item["kind"] == "role" and item["role"].get("duration_days"):
+            extra = f" · на {item['role']['duration_days']} дн."
         embed.add_field(
             name=f"{item['emoji']} {item['name']}{extra}",
             value=f"Цена: {price_text(user_id, item['price'])}\n{item['description']}",

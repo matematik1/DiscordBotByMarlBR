@@ -5,7 +5,7 @@ from datetime import timedelta
 import disnake
 
 from utils.config import (
-    DOTA_RANK_ID, NICKNAME_PRICE, POLL_DURATION_HOURS, POLL_MAX_OPTIONS, POLL_MIN_OPTIONS,
+    DOTA_RANK_ID, GENERAL_CHAT_ID, NICKNAME_PRICE, POLL_DURATION_HOURS, POLL_MAX_OPTIONS, POLL_MIN_OPTIONS,
     POLL_PRICE, XP_BOOST_MULTIPLIER,
 )
 from utils.storage import add_user_money, try_spend_money
@@ -123,9 +123,10 @@ async def buy_boost(inter: disnake.Interaction, item: dict) -> None:
         await inter.response.send_message(
             f"🌐 Буст сервера активен до <t:{int(expires)}:f>. Списано {fmt_money(price)}.", ephemeral=True
         )
-        # Оголошуємо всім: це подарунок усій спільноті
-        if inter.channel is not None:
-            await inter.channel.send(
+        # Оголошуємо в загальному чаті (якщо канал не знайдено, то в поточному)
+        announce = inter.bot.get_channel(GENERAL_CHAT_ID) or inter.channel
+        if announce is not None:
+            await announce.send(
                 f"🌐 {inter.author.mention} включил **буст опыта x{XP_BOOST_MULTIPLIER} для всего сервера** "
                 f"на {item['hours']} ч.! Действует до <t:{int(expires)}:t>.",
                 allowed_mentions=disnake.AllowedMentions.none(),
@@ -252,34 +253,49 @@ class NicknameModal(disnake.ui.Modal):
         )
 
 
-class BuyButton(disnake.ui.Button):
-    """Кнопка покупки одного товару. Підпис містить назву й актуальну ціну."""
+async def dispatch_purchase(inter: disnake.MessageInteraction, item: dict) -> None:
+    """Запускає покупку потрібного типу товару."""
+    kind = item["kind"]
+    if kind == "role":
+        await buy_role(inter, item["role"])
+    elif kind == "rank":
+        await buy_rank(inter, item)
+    elif kind == "boost":
+        await buy_boost(inter, item)
+    else:
+        # Опитування й зміна ніка потребують форми. Баланс перевіряємо до її показу
+        price = final_price(inter.author.id, item["price"])
+        if get_balance(inter.author.id) < price:
+            await _not_enough(inter, price)
+            return
+        await inter.response.send_modal(PollModal() if kind == "poll" else NicknameModal())
 
-    def __init__(self, item: dict, user_id: int):
-        price = final_price(user_id, item["price"])
+
+class ItemSelect(disnake.ui.StringSelect):
+    """Випадаючий список товарів сторінки (до 25). У підписі назва й актуальна ціна."""
+
+    def __init__(self, items: list[dict], user_id: int):
         super().__init__(
-            label=f"{item['name']} · {price}"[:80],
-            emoji=item["emoji"],
-            style=disnake.ButtonStyle.success if item["kind"] in ("role", "rank") else disnake.ButtonStyle.primary,
-            custom_id=f"shop:buy:{item['key']}",
+            placeholder="Выберите товар для покупки...",
+            custom_id="shop:item_select",
+            options=[
+                disnake.SelectOption(
+                    label=f"{i['name']} · {final_price(user_id, i['price'])}"[:100],
+                    value=i["key"],
+                    description=i["description"][:100],
+                    emoji=i["emoji"],
+                )
+                for i in items[:25]
+            ],
         )
-        self.item = item
+        self.items = {i["key"]: i for i in items}
 
     async def callback(self, inter: disnake.MessageInteraction):
-        kind = self.item["kind"]
-        if kind == "role":
-            await buy_role(inter, self.item["role"])
-        elif kind == "rank":
-            await buy_rank(inter, self.item)
-        elif kind == "boost":
-            await buy_boost(inter, self.item)
-        else:
-            # Опитування й зміна ніка потребують форми. Баланс перевіряємо до її показу
-            price = final_price(inter.author.id, self.item["price"])
-            if get_balance(inter.author.id) < price:
-                await _not_enough(inter, price)
-                return
-            await inter.response.send_modal(PollModal() if kind == "poll" else NicknameModal())
+        item = self.items.get(self.values[0])
+        if item is None:
+            await inter.response.send_message("❌ Товар не найден.", ephemeral=True)
+            return
+        await dispatch_purchase(inter, item)
 
 
 class NavButton(disnake.ui.Button):
@@ -299,10 +315,10 @@ class NavButton(disnake.ui.Button):
 
 
 class ShopView(disnake.ui.View):
-    """Магазин зі сторінками (main, ranks, boosts): окрема кнопка на кожен товар.
+    """Магазин зі сторінками (main, ranks, boosts): товари обираються зі списку.
 
     Показується приховано (ephemeral), тому живе недовго і не persistent.
-    Кнопки навігації займають останній ряд, товари до 20 штук на сторінці.
+    Список займає перший ряд, кнопки навігації між сторінками йдуть нижче.
     """
 
     def __init__(self, user_id: int, page: str = "main", owner_id: int | None = None):
@@ -311,8 +327,7 @@ class ShopView(disnake.ui.View):
         # тому користуватись меню може лише той, хто його відкрив
         self.owner_id = owner_id
         self.page = page
-        for item in page_items(page)[:20]:
-            self.add_item(BuyButton(item, user_id))
+        self.add_item(ItemSelect(page_items(page), user_id))
         # Навігація: кнопки на інші сторінки
         if page != "main":
             self.add_item(NavButton("main", "Главная", "🏠"))
