@@ -19,10 +19,7 @@ from .data import (
     ATTRIBUTE_RU, CARDS, CARDS_BY_RARITY, RARITIES, RARITY_COLOR, RARITY_EMOJI, RARITY_RU,
     Card, rarity_rank, roll_card,
 )
-from .render import card_png, pack_png, render_open_gif
-
-PAGE_SIZE = 12
-
+from .render import album_pages, card_png, pack_png, render_album, render_open_gif
 
 @dataclass
 class CardReply:
@@ -152,13 +149,11 @@ async def open_daily(member: disnake.Member) -> CardReply:
     return await _grant(member.id, CARD_DAILY_COUNT, "Результаты: ежедневная карточка")
 
 
-def build_collection_embed(member: disnake.Member, page: int = 0) -> tuple[disnake.Embed, int]:
-    """Сторінка колекції. Повертає (embed, кількість сторінок)."""
+async def build_collection(member: disnake.Member, page: int = 0) -> tuple[disnake.Embed, disnake.File, int]:
+    """Сторінка колекції як зображення-альбом. Повертає (embed, файл, кількість сторінок)."""
     owned = storage.get_collection(member.id)
-    cards = _sorted_cards(owned)
-    pages = max(1, -(-len(cards) // PAGE_SIZE))
+    pages = album_pages()
     page = min(max(page, 0), pages - 1)
-
     progress = "  ".join(
         f"{RARITY_EMOJI[r]} {sum(1 for c in CARDS_BY_RARITY[r] if c.hero_id in owned)}/{len(CARDS_BY_RARITY[r])}"
         for r in RARITIES
@@ -168,21 +163,11 @@ def build_collection_embed(member: disnake.Member, page: int = 0) -> tuple[disna
         description=f"Собрано **{len(owned)}/{len(CARDS)}**\n{progress}",
         color=disnake.Color.blurple(),
     )
-    chunk = cards[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]
-    if chunk:
-        embed.add_field(
-            name="Карточки",
-            value="\n".join(
-                f"{RARITY_EMOJI[c.rarity]} {c.name}" + (f" ×{owned[c.hero_id]}" if owned[c.hero_id] > 1 else "")
-                for c in chunk
-            ),
-            inline=False,
-        )
-    else:
-        embed.add_field(name="Пусто", value="Откройте первый пак: `/cards open` или `/cards daily`.", inline=False)
+    image = await asyncio.to_thread(render_album, owned, page)
+    embed.set_image(url="attachment://album.png")
     embed.set_thumbnail(url=member.display_avatar.url)
-    embed.set_footer(text=f"Страница {page + 1}/{pages}")
-    return embed, pages
+    embed.set_footer(text=f"Страница {page + 1}/{pages} · закрытые карточки ещё не собраны")
+    return embed, disnake.File(image, filename="album.png"), pages
 
 
 async def show_card(member: disnake.Member, query: str) -> CardReply:

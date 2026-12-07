@@ -45,12 +45,12 @@ DLE_MIN_COINS = 100
 DLE_MIN_XP = 100
 
 # Картки героїв Dota: паки, шанси рідкості та ціни продажу дублікатів.
-# Рідкості: common, rare, epic, legendary (порядок важливий: від найнижчої до найвищої).
+# Рідкості: common, rare, epic, mythic, legendary (порядок важливий: від найнижчої до найвищої).
 CARD_PACK_PRICE = 500         # ціна паку (до знижки для верифікованих)
 CARD_PACK_SIZE = 3            # скільки карток у паці
 CARD_DAILY_COUNT = 1          # скільки карток дає безкоштовний щоденний пак
-CARD_RARITY_WEIGHTS = {"common": 60, "rare": 25, "epic": 11, "legendary": 4, "mythic": 0.01}   # шанси, %
-CARD_SELL_PRICES = {"common": 50, "rare": 150, "epic": 400, "legendary": 1000, "mythic": 10000}  # ціна за один дублікат
+CARD_RARITY_WEIGHTS = {"common": 58, "rare": 26, "epic": 11, "mythic": 4.99, "legendary": 0.01}   # шанси, %
+CARD_SELL_PRICES = {"common": 50, "rare": 150, "epic": 400, "mythic": 1000, "legendary": 10000}  # ціна за один дублікат
 
 # Готова анімація відкриття паку (зроблена в зовнішній програмі). Файли: <CARD_ANIMATION_DIR>/<рідкість>.gif|mp4|webm|mov,
 # де рідкість = за найкращою карткою паку (common, rare, epic, legendary, mythic), або default.* для всіх.
@@ -63,7 +63,7 @@ CARD_ANIMATION_VIDEO_SECONDS = 6   # скільки чекати після ві
 AUCTION_DURATION_HOURS = 24
 AUCTION_COMMISSION_PERCENT = 5
 AUCTION_MIN_STEP_PERCENT = 5   # мінімальний крок ставки, % від поточної
-AUCTION_MIN_RARITY = "legendary"   # виставляти можна цю рідкість і вище
+AUCTION_MIN_RARITY = "mythic"   # виставляти можна цю рідкість і вище
 AUCTION_MAX_PER_USER = 3           # скільки активних лотів одночасно
 
 # Монети за текстові повідомлення: від 0 до 2 за повідомлення від 10 символів.

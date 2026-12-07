@@ -5,7 +5,7 @@ from utils.config import CARD_PACK_PRICE
 from utils.economy.currency import fmt_money
 from utils.economy.helpers import final_price
 from .helpers import (
-    build_collection_embed, duplicates_value, open_pack, play_open_animation, sell_all_duplicates,
+    build_collection, duplicates_value, open_pack, play_open_animation, sell_all_duplicates,
 )
 
 
@@ -48,9 +48,10 @@ class CollectionView(_OwnerView):
         self.next_btn.disabled = self.page >= self.pages - 1
 
     async def _show(self, inter: disnake.MessageInteraction):
-        embed, self.pages = build_collection_embed(self.member, self.page)
+        await inter.response.defer()  # малювання альбому може зайняти більше секунди
+        embed, file, self.pages = await build_collection(self.member, self.page)
         self._sync()
-        await inter.response.edit_message(embed=embed, view=self)
+        await inter.edit_original_response(embed=embed, file=file, attachments=[], view=self)
 
     @disnake.ui.button(label="◀", style=disnake.ButtonStyle.secondary)
     async def prev_btn(self, button: disnake.ui.Button, inter: disnake.MessageInteraction):

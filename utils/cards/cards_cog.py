@@ -6,7 +6,7 @@ from . import auction
 from .data import RARITIES, RARITY_RU
 from utils.event.dle.game import find_hero
 from .helpers import (
-    CardReply, build_collection_embed, build_info_embed, open_daily, open_pack, play_open_animation, show_card,
+    CardReply, build_collection, build_info_embed, open_daily, open_pack, play_open_animation, show_card,
 )
 from .views import CollectionView, ResultView, SellView, sell_prompt
 
@@ -42,14 +42,13 @@ async def _show_prefix(ctx: commands.Context, reply: CardReply) -> None:
 
 
 async def _collection(target, member: disnake.Member, viewer_id: int, slash: bool) -> None:
-    embed, pages = build_collection_embed(member)
-    view = CollectionView(viewer_id, member, pages) if pages > 1 else None
+    embed, file, pages = await build_collection(member)
+    view = CollectionView(viewer_id, member, pages)
     if slash:
-        message = await target.followup.send(embed=embed, view=view or disnake.utils.MISSING)
+        message = await target.followup.send(embed=embed, file=file, view=view)
     else:
-        message = await target.send(embed=embed, view=view or disnake.utils.MISSING)
-    if view:
-        view.message = message
+        message = await target.send(embed=embed, file=file, view=view)
+    view.message = message
 
 
 async def _sell(target, member: disnake.Member, rarity: str | None, slash: bool) -> None:

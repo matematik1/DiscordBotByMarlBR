@@ -1,6 +1,7 @@
 """Малювання зображень карток (Pillow): одна картка та смуга з кількох карток для паку."""
 import io
 import math
+import os
 from functools import lru_cache
 
 from PIL import Image, ImageDraw, ImageFont
@@ -45,80 +46,116 @@ def _text_centered(draw: ImageDraw.ImageDraw, y: int, text: str, font, fill, wid
     draw.text((width // 2, y), text, font=font, fill=fill, anchor="mm")
 
 
-def _holo(size: tuple[int, int], strong: bool) -> Image.Image:
-    """Голографічний райдужний відблиск (для легендарних і міфічних карток)."""
-    import colorsys
+LOGO_PATH = os.path.join("tools", "blender", "src", "dota.png")  # червоний логотип з анімації паку
+
+
+@lru_cache(maxsize=8)
+def _logo(size: int) -> Image.Image | None:
+    try:
+        with Image.open(LOGO_PATH) as img:
+            return img.convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
+    except OSError:
+        return None
+
+
+def _vgradient(size: tuple[int, int], top: tuple, bottom: tuple) -> Image.Image:
+    """Вертикальний градієнт на всю область."""
     w, h = size
-    layer = Image.new("RGBA", size, (0, 0, 0, 0))
-    d = ImageDraw.Draw(layer)
-    alpha = 48 if strong else 30
-    for k in range(-h, w + h, 6):  # діагональні смуги з плавною зміною відтінку
-        r, g, b = colorsys.hsv_to_rgb(((k + h) % 260) / 260, 0.6, 1.0)
-        d.line([(k, h), (k + h, 0)], fill=(int(r * 255), int(g * 255), int(b * 255), alpha), width=7)
-    return layer
+    img = Image.new("RGBA", size)
+    d = ImageDraw.Draw(img)
+    for y in range(h):
+        d.line([(0, y), (w, y)], fill=_mix(top, bottom, y / max(1, h - 1)) + (255,))
+    return img
+
+
+def _frame(color: tuple) -> Image.Image:
+    """Єдина рамка всіх карток, як у анімації: темне тіло, метал кольору рідкості, подвійна окантовка."""
+    light, dark = _mix(color, (255, 255, 255), 0.45), _mix(color, (0, 0, 0), 0.5)
+    img = _vgradient((CARD_W, CARD_H), light, dark)  # «метал» рамки
+    d = ImageDraw.Draw(img)
+    inner = (11, 11, CARD_W - 12, CARD_H - 12)
+    body = _vgradient((inner[2] - inner[0], inner[3] - inner[1]), (44, 44, 50), (22, 22, 26))
+    img.paste(body, (inner[0], inner[1]))
+    d.rectangle(inner, outline=_mix(color, (0, 0, 0), 0.65), width=2)
+    d.rectangle((14, 14, CARD_W - 15, CARD_H - 15), outline=color + (255,), width=1)
+    return img
+
+
+def _finish(img: Image.Image) -> Image.Image:
+    """Скруглені краї картки."""
+    mask = Image.new("L", img.size, 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, img.width - 1, img.height - 1), radius=18, fill=255)
+    img.putalpha(mask)
+    return img
 
 
 def render_card(card: Card, count: int = 0) -> Image.Image:
-    """Колекційна картка: смугаста рамка за рідкістю, арт на всю картку, число сили, банер рідкості, шестикутний значок."""
+    """Картка: єдиний шаблон (темне тіло, рамка кольору рідкості, червоні акценти і логотип як в анімації паку)."""
     from .data import ATTRIBUTE_SHORT
     color = RARITY_COLOR[card.rarity]
-    light = _mix(color, (255, 255, 255), 0.55)
-    dark = _mix(color, (0, 0, 0), 0.55)
-    img = Image.new("RGBA", (CARD_W, CARD_H), dark + (255,))
+    light = _mix(color, (255, 255, 255), 0.5)
+    img = _frame(color)
     draw = ImageDraw.Draw(img)
 
-    # Діагональні смуги по всій картці: видно лише на рамці, бо арт закриє середину
-    for k in range(-CARD_H, CARD_W, 26):
-        draw.line([(k, CARD_H), (k + CARD_H, 0)], fill=color + (255,), width=13)
-        draw.line([(k + 13, CARD_H), (k + 13 + CARD_H, 0)], fill=light + (255,), width=3)
+    # Верхня планка: число сили, назва рідкості, логотип
+    draw.text((40, 36), str(card.power), font=_font(30), fill=light, anchor="mm")
+    draw.text((CARD_W // 2, 36), RARITY_EN[card.rarity], font=_font(17), fill=color, anchor="mm")
+    logo = _logo(30)
+    if logo:
+        img.alpha_composite(logo, (CARD_W - 52, 21))
+    draw.line([(22, 58), (CARD_W - 22, 58)], fill=_mix(color, (0, 0, 0), 0.4), width=2)
 
-    # Арт на всю внутрішню область (обрізаємо по центру до пропорцій картки)
-    ax0, ay0, ax1, ay1 = 12, 12, CARD_W - 12, CARD_H - 12
+    # Вікно з артом (обрізаємо по центру), рамка кольору рідкості
+    ax0, ay0, ax1, ay1 = 24, 68, CARD_W - 24, 308
     aw, ah = ax1 - ax0, ay1 - ay0
     src = Image.open(card.art_path)
     src.seek(0)
     src = src.convert("RGBA")
-    scale = ah / src.height
-    art = src.resize((max(aw, int(src.width * scale)), ah), Image.Resampling.LANCZOS)
-    left = (art.width - aw) // 2
-    art = art.crop((left, 0, left + aw, ah))
-    img.paste(art, (ax0, ay0))
-    draw.rectangle((ax0 - 1, ay0 - 1, ax1, ay1), outline=(0, 0, 0, 255), width=2)
+    scale = max(aw / src.width, ah / src.height)
+    art = src.resize((int(src.width * scale) + 1, int(src.height * scale) + 1), Image.Resampling.LANCZOS)
+    left, top = (art.width - aw) // 2, (art.height - ah) // 2
+    img.paste(art.crop((left, top, left + aw, top + ah)), (ax0, ay0))
+    draw.rectangle((ax0 - 2, ay0 - 2, ax1 + 1, ay1 + 1), outline=color + (255,), width=3)
 
-    # Низ: темна смуга з назвою і підписом
-    band = Image.new("RGBA", (aw, 92), (0, 0, 0, 0))
-    bd = ImageDraw.Draw(band)
-    for y in range(92):
-        bd.line([(0, y), (aw, y)], fill=(8, 10, 16, int(235 * min(1, y / 40))))
-    img.alpha_composite(band, (ax0, ay1 - 92))
-    _text_centered(draw, ay1 - 40, card.name.upper(), _font(26), (255, 255, 255))
-    _text_centered(draw, ay1 - 16, f"{card.attribute.upper()} · DOTA 2", _font(13), light)
+    # Табличка з іменем, значок атрибута і зірки
+    draw.rectangle((24, 320, CARD_W - 25, 360), fill=(12, 12, 16, 255), outline=_mix(color, (0, 0, 0), 0.4))
+    _text_centered(draw, 340, card.name.upper(), _font(24), (255, 255, 255))
+    draw.text((34, 384), ATTRIBUTE_SHORT.get(card.attribute, "?"), font=_font(15), fill=light, anchor="lm")
+    stars = RARITIES.index(card.rarity) + 1
+    draw.text((CARD_W - 34, 384), "★" * stars, font=_font(18), fill=color, anchor="rm")
+    draw.text((CARD_W // 2, 384), "DOTA 2", font=_font(13), fill=(150, 150, 160), anchor="mm")
 
-    # Верх: число сили в скошеному блоці та банер рідкості
-    draw.polygon([(ax0, ay0), (ax0 + 74, ay0), (ax0 + 58, ay0 + 52), (ax0, ay0 + 52)], fill=(10, 12, 18, 235), outline=light)
-    draw.text((ax0 + 28, ay0 + 26), str(card.power), font=_font(34), fill=(255, 255, 255), anchor="mm")
-    draw.polygon([(ax0 + 74, ay0), (ax1, ay0), (ax1, ay0 + 26), (ax0 + 66, ay0 + 26)], fill=color + (240,))
-    draw.text(((ax0 + 70 + ax1) // 2, ay0 + 13), RARITY_EN[card.rarity], font=_font(16), fill=(255, 255, 255), anchor="mm")
-
-    # Шестикутний значок атрибута під банером
-    cx, cy, r = ax1 - 26, ay0 + 54, 21
-    hexagon = [(cx + r * math.cos(math.radians(60 * i + 30)), cy + r * math.sin(math.radians(60 * i + 30))) for i in range(6)]
-    draw.polygon(hexagon, fill=(10, 12, 18, 235), outline=light)
-    draw.text((cx, cy), ATTRIBUTE_SHORT.get(card.attribute, "?"), font=_font(12), fill=(255, 255, 255), anchor="mm")
-
-    # Голографія для легендарних і міфічних
-    if card.rarity in ("legendary", "mythic"):
-        img.alpha_composite(_holo(img.size, card.rarity == "mythic"))
+    # Відблиск для двох найвищих рідкостей: світла діагональ поверх усієї картки
+    if card.rarity in ("mythic", "legendary"):
+        sheen = Image.new("RGBA", img.size, (0, 0, 0, 0))
+        sd = ImageDraw.Draw(sheen)
+        for k in range(0, 90, 3):
+            sd.line([(CARD_W - 60 + k - 150, CARD_H), (CARD_W - 60 + k + 150, 0)], fill=(255, 255, 255, max(0, 34 - abs(k - 45) // 2)), width=3)
+        img.alpha_composite(sheen)
 
     if count > 1:
-        draw.rounded_rectangle((CARD_W - 64, CARD_H - 150, CARD_W - 18, CARD_H - 120), radius=8, fill=(0, 0, 0, 215))
-        draw.text((CARD_W - 41, CARD_H - 135), f"x{count}", font=_font(18), fill=(255, 255, 255), anchor="mm")
+        draw.rounded_rectangle((CARD_W - 62, 316 - 40, CARD_W - 28, 316 - 12), radius=8, fill=(0, 0, 0, 215))
+        draw.text((CARD_W - 45, 316 - 26), f"x{count}", font=_font(16), fill=(255, 255, 255), anchor="mm")
+    return _finish(img)
 
-    # Скруглені краї картки
-    mask = Image.new("L", (CARD_W, CARD_H), 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, CARD_W - 1, CARD_H - 1), radius=18, fill=255)
-    img.putalpha(mask)
-    return img
+
+def render_back(rarity: str, dim: float = 0.0) -> Image.Image:
+    """Рубашка картки в тому ж стилі: золоте коло з червоним логотипом по центру (dim затемнює для альбому)."""
+    color = RARITY_COLOR[rarity]
+    img = _frame(color)
+    draw = ImageDraw.Draw(img)
+    cx, cy = CARD_W // 2, CARD_H // 2
+    gold = (226, 178, 70)
+    draw.ellipse((cx - 92, cy - 92, cx + 92, cy + 92), fill=(30, 28, 26, 255), outline=gold, width=5)
+    draw.ellipse((cx - 80, cy - 80, cx + 80, cy + 80), outline=_mix(gold, (0, 0, 0), 0.4), width=2)
+    logo = _logo(120)
+    if logo:
+        img.alpha_composite(logo, (cx - 60, cy - 60))
+    draw.text((cx, 38), RARITY_EN[rarity], font=_font(17), fill=color, anchor="mm")
+    draw.text((cx, CARD_H - 38), "DOTA CARDS", font=_font(15), fill=_mix(color, (255, 255, 255), 0.3), anchor="mm")
+    if dim:
+        img.alpha_composite(Image.new("RGBA", img.size, (0, 0, 0, int(255 * dim))))
+    return _finish(img)
 
 
 def card_png(card: Card, count: int = 0) -> io.BytesIO:
@@ -137,6 +174,53 @@ def pack_png(cards: list[Card], columns: int = 3) -> io.BytesIO:
         strip.paste(render_card(card), ((i % columns) * (CARD_W + GAP), (i // columns) * (CARD_H + GAP)))
     buffer = io.BytesIO()
     strip.save(buffer, format="PNG")
+    buffer.seek(0)
+    return buffer
+
+
+# ---------- Альбом колекції ----------
+ALBUM_COLS, ALBUM_ROWS = 4, 3
+ALBUM_PER_PAGE = ALBUM_COLS * ALBUM_ROWS
+_AL_W, _AL_H, _AL_GAP, _AL_CAP = 150, 210, 12, 30
+
+
+@lru_cache(maxsize=256)
+def _album_face(card: Card) -> Image.Image:
+    return render_card(card).resize((_AL_W, _AL_H), Image.Resampling.LANCZOS)
+
+
+@lru_cache(maxsize=8)
+def _album_back(rarity: str) -> Image.Image:
+    return render_back(rarity, dim=0.45).resize((_AL_W, _AL_H), Image.Resampling.LANCZOS)
+
+
+def album_pages() -> int:
+    from .data import CATALOG
+    return max(1, -(-len(CATALOG) // ALBUM_PER_PAGE))
+
+
+def render_album(owned: dict[int, int], page: int) -> io.BytesIO:
+    """Сторінка альбому: зібрані картки повністю, незібрані закриті рубашкою; підпис «№ Ім'я» під кожною."""
+    from .data import CARD_NUMBER, CATALOG
+    chunk = CATALOG[page * ALBUM_PER_PAGE:(page + 1) * ALBUM_PER_PAGE]
+    rows = max(1, -(-len(chunk) // ALBUM_COLS))
+    width = ALBUM_COLS * _AL_W + (ALBUM_COLS + 1) * _AL_GAP
+    height = rows * (_AL_H + _AL_CAP) + (rows + 1) * _AL_GAP
+    canvas = Image.new("RGBA", (width, height), (24, 25, 28, 255))
+    draw = ImageDraw.Draw(canvas)
+    for i, card in enumerate(chunk):
+        x = _AL_GAP + (i % ALBUM_COLS) * (_AL_W + _AL_GAP)
+        y = _AL_GAP + (i // ALBUM_COLS) * (_AL_H + _AL_CAP + _AL_GAP)
+        count = owned.get(card.hero_id, 0)
+        canvas.alpha_composite(_album_face(card) if count else _album_back(card.rarity), (x, y))
+        label = f"#{CARD_NUMBER[card.hero_id]:03d} {card.name}" + (f" x{count}" if count > 1 else "")
+        color = (235, 235, 240) if count else (120, 120, 130)
+        font = _font(12)
+        while font.size > 8 and draw.textlength(label, font=font) > _AL_W:
+            font = _font(font.size - 1)
+        draw.text((x + _AL_W // 2, y + _AL_H + 14), label, font=font, fill=color, anchor="mm")
+    buffer = io.BytesIO()
+    canvas.convert("RGB").save(buffer, format="PNG", optimize=True)
     buffer.seek(0)
     return buffer
 
@@ -195,13 +279,9 @@ def _paste_clipped(canvas: Image.Image, layer: Image.Image, x: int, y: int) -> N
         canvas.alpha_composite(part, (max(0, x), max(0, y)))
 
 
-def _card_back(color: tuple) -> Image.Image:
-    """Сорочка картки зі знаком питання кольору рідкості."""
-    img = Image.new("RGBA", (_GIF_CARD_W, _GIF_CARD_H), (22, 24, 32, 255))
-    d = ImageDraw.Draw(img)
-    d.rounded_rectangle((3, 3, _GIF_CARD_W - 4, _GIF_CARD_H - 4), radius=12, outline=color, width=3)
-    d.text((_GIF_CARD_W // 2, _GIF_CARD_H // 2), "?", font=_font(80), fill=color, anchor="mm")
-    return img
+def _card_back(rarity: str) -> Image.Image:
+    """Рубашка картки для GIF (той самий шаблон, зменшений)."""
+    return render_back(rarity).resize((_GIF_CARD_W, _GIF_CARD_H), Image.Resampling.LANCZOS)
 
 
 def _rounded(img: Image.Image) -> Image.Image:
@@ -223,7 +303,7 @@ def render_open_gif(cards: list[Card]) -> tuple[io.BytesIO, float]:
     best = max(cards, key=lambda c: rarity_rank(c.rarity))
     best_color = RARITY_COLOR[best.rarity]
     faces = [_rounded(render_card(c).resize((_GIF_CARD_W, _GIF_CARD_H), Image.Resampling.LANCZOS)) for c in cards]
-    backs = [_rounded(_card_back(RARITY_COLOR[c.rarity])) for c in cards]
+    backs = [_rounded(_card_back(c.rarity)) for c in cards]
     slots = [(width - (n * _GIF_CARD_W + (n - 1) * _GIF_GAP)) // 2 + i * (_GIF_CARD_W + _GIF_GAP) for i in range(n)]
     pack_top = (_GIF_H - _PACK_H) // 2
     card_y = (_GIF_H - _GIF_CARD_H) // 2

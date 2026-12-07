@@ -8,20 +8,35 @@ from utils.config import CARD_RARITY_WEIGHTS, HEROES_GIF_DIR, HERO_NAME_OVERRIDE
 from utils.event.dle.helpers import HeroInfo
 
 # Рідкості від найнижчої до найвищої: назва, колір (RGB) для картки та емодзі
-RARITIES = ("common", "rare", "epic", "legendary", "mythic")
+RARITIES = ("common", "rare", "epic", "mythic", "legendary")
 RARITY_RU = {"common": "Обычная", "rare": "Редкая", "epic": "Эпическая", "legendary": "Легендарная", "mythic": "Мифическая"}
 RARITY_EN = {"common": "COMMON", "rare": "RARE", "epic": "EPIC", "legendary": "LEGENDARY", "mythic": "MYTHIC"}
 RARITY_COLOR = {
-    "common": (160, 170, 180), "rare": (70, 140, 255),
-    "epic": (170, 80, 255), "legendary": (255, 190, 40), "mythic": (255, 60, 100),
+    "common": (176, 182, 192), "rare": (74, 144, 255),
+    "epic": (176, 92, 255), "mythic": (232, 56, 72), "legendary": (255, 196, 64),
 }
-RARITY_EMOJI = {"common": "⚪", "rare": "🔵", "epic": "🟣", "legendary": "🟡", "mythic": "🔴"}
+RARITY_EMOJI = {"common": "⚪", "rare": "🔵", "epic": "🟣", "mythic": "🔴", "legendary": "🟡"}
 
-# Легендарні й міфічні картки: найвпізнаваніші герої (решта: Easy = обычная, Medium = редкая, Hard = эпическая)
-LEGENDARY_HEROES = {"Axe", "Crystal Maiden", "Juggernaut", "Phantom Assassin", "Earthshaker"}
-# Міфічні: шанс 0.01%, ціна ~10000 монет
-MYTHIC_HEROES = {"Anti-Mage", "Invoker", "Pudge", "Shadow Fiend", "Techies"}
-_RARITY_BY_COMPLEXITY = {"Easy": "common", "Medium": "rare", "Hard": "epic"}
+# Розподіл (усього 126 героїв): 40 common, 30 rare, 20 epic, 20 mythic, 16 legendary.
+# Легендарні та міфічні задані списками, решта ділиться за складністю героя: Hard = epic, далі rare, найпростіші common.
+LEGENDARY_HEROES = {
+    "Pudge", "Crystal Maiden", "Terrorblade", "Anti-Mage", "Invoker", "Shadow Fiend", "Juggernaut",
+    "Phantom Assassin", "Techies", "Faceless Void", "Spectre", "Storm Spirit", "Rubick", "Lina", "Sven", "Axe",
+}
+MYTHIC_HEROES = {
+    "Earthshaker", "Sniper", "Tinker", "Zeus", "Windranger", "Mirana", "Luna", "Drow Ranger", "Queen of Pain",
+    "Lion", "Tidehunter", "Slark", "Medusa", "Death Prophet", "Enigma", "Pangolier", "Mars", "Dawnbreaker",
+    "Wraith King", "Ember Spirit",
+}
+RARITY_TARGETS = {"common": 40, "rare": 30, "epic": 20}  # скільки героїв лишається на нижні рідкості
+_COMPLEXITY_ORDER = {"Hard": 0, "Medium": 1, "Easy": 2}
+
+# Варіанти героїв (окремі легендарні картки). З'являються лише якщо є файл з артом у CARD_VARIANT_DIR.
+VARIANTS = (
+    {"hero_id": 1001, "name": "Baby Pudge", "base": "Pudge", "file": "baby_pudge.png"},
+    {"hero_id": 1002, "name": "Persona Crystal Maiden", "base": "Crystal Maiden", "file": "persona_crystal_maiden.png"},
+)
+CARD_VARIANT_DIR = os.path.join("assets", "cards", "variants")
 
 # Імена файлів з арту, які не збігаються з назвою героя в HeroInfo
 _GIF_ALIASES = {"centaur": "Centaur Warrunner"}
@@ -66,23 +81,41 @@ def _art_by_hero_name() -> dict[str, str]:
 
 def _build_cards() -> dict[int, Card]:
     arts = _art_by_hero_name()
+    heroes = [h for h in HeroInfo if _norm(h["championName"]) in arts]  # без картинки картку не робимо
     cards: dict[int, Card] = {}
-    for hero in HeroInfo:
-        art = arts.get(_norm(hero["championName"]))
-        if art is None:
-            continue  # без картинки картку не робимо
-        if hero["championName"] in MYTHIC_HEROES:
-            rarity = "mythic"
-        elif hero["championName"] in LEGENDARY_HEROES:
-            rarity = "legendary"
+    rest = []
+    for hero in heroes:
+        name = hero["championName"]
+        rarity = "legendary" if name in LEGENDARY_HEROES else "mythic" if name in MYTHIC_HEROES else None
+        if rarity:
+            cards[hero["heroId"]] = Card(hero["heroId"], name, rarity, hero["attribute"], arts[_norm(name)])
         else:
-            rarity = _RARITY_BY_COMPLEXITY.get(hero["complexity"], "rare")
-        cards[hero["heroId"]] = Card(hero["heroId"], hero["championName"], rarity, hero["attribute"], art)
+            rest.append(hero)
+    # Решта за складністю (Hard першими), далі за назвою: перші 20 epic, наступні 30 rare, інші common
+    rest.sort(key=lambda h: (_COMPLEXITY_ORDER.get(h["complexity"], 1), h["championName"]))
+    epic_n, rare_n = RARITY_TARGETS["epic"], RARITY_TARGETS["rare"]
+    for i, hero in enumerate(rest):
+        rarity = "epic" if i < epic_n else "rare" if i < epic_n + rare_n else "common"
+        cards[hero["heroId"]] = Card(hero["heroId"], hero["championName"], rarity, hero["attribute"],
+                                     arts[_norm(hero["championName"])])
+    # Варіанти (дитячий Пудж, Персона ЦМ): тільки якщо додано арт
+    for variant in VARIANTS:
+        path = os.path.join(CARD_VARIANT_DIR, variant["file"])
+        base = next((h for h in HeroInfo if h["championName"] == variant["base"]), None)
+        if base and os.path.isfile(path):
+            cards[variant["hero_id"]] = Card(variant["hero_id"], variant["name"], "legendary", base["attribute"], path)
     return cards
+
+
+def rarity_rank(rarity: str) -> int:
+    return RARITIES.index(rarity)
 
 
 CARDS: dict[int, Card] = _build_cards()
 CARDS_BY_RARITY: dict[str, list[Card]] = {r: [c for c in CARDS.values() if c.rarity == r] for r in RARITIES}
+# Каталог альбому: від звичайних до легендарних, у межах рідкості за назвою; номер картки = позиція + 1
+CATALOG: list[Card] = sorted(CARDS.values(), key=lambda c: (rarity_rank(c.rarity), c.name))
+CARD_NUMBER: dict[int, int] = {c.hero_id: i + 1 for i, c in enumerate(CATALOG)}
 
 
 def roll_card() -> Card:
@@ -92,5 +125,3 @@ def roll_card() -> Card:
     return random.choice(CARDS_BY_RARITY[rarity])
 
 
-def rarity_rank(rarity: str) -> int:
-    return RARITIES.index(rarity)
