@@ -22,6 +22,11 @@ ALIASES = {
     "lc": "Legion Commander", "ns": "Night Stalker", "sb": "Spirit Breaker",
     "kotl": "Keeper of the Light", "wd": "Witch Doctor", "sk": "Sand King",
     "et": "Elder Titan", "es": "Earth Spirit", "ember": "Ember Spirit",
+    # Pangolier, Dark Willow, Largo: скорочення та назви кирилицею
+    "pango": "Pangolier", "armadillo": "Pangolier", "панголієр": "Pangolier", "панголиер": "Pangolier",
+    "панго": "Pangolier", "армадилло": "Pangolier",
+    "dw": "Dark Willow", "sylph": "Dark Willow", "вилка": "Dark Willow", "вилочка": "Dark Willow",
+    "ларго": "Largo",
 }
 
 # Російські підписи для значень (назви героїв лишаються англійською)
@@ -37,7 +42,7 @@ RU_VALUES = {
 
 def _normalize(text: str) -> str:
     """Нижній регістр і без пробілів/розділових знаків: "Anti Mage" == "anti-mage"."""
-    return re.sub(r"[^a-z0-9]", "", text.lower())
+    return re.sub(r"[^a-z0-9а-яёіїєґ]", "", text.lower())
 
 
 def find_hero(query: str) -> tuple[dict | None, list[str]]:

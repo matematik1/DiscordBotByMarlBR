@@ -41,6 +41,10 @@ CARD_VARIANT_DIR = os.path.join("assets", "cards", "variants")
 
 # Імена файлів з арту, які не збігаються з назвою героя в HeroInfo
 _GIF_ALIASES = {"centaur": "Centaur Warrunner"}
+# GIF під новими внутрішніми назвами Pangolier і Dark Willow: ці герої вже мають свої файли, дублікатів не робимо
+_GIF_SKIP = {"armadillo", "sylph"}
+# Герої, які завжди common (нові, без особливої рідкості)
+FORCED_COMMON = {"Largo"}
 
 ATTRIBUTE_SHORT = {"Strength": "STR", "Agility": "AGI", "Intelligence": "INT", "Universal": "ALL"}
 ATTRIBUTE_RU = {"Strength": "Сила", "Agility": "Ловкость", "Intelligence": "Интеллект", "Universal": "Универсал"}
@@ -75,6 +79,8 @@ def _art_by_hero_name() -> dict[str, tuple[str, str]]:
         if not filename.lower().endswith(".gif"):
             continue
         key = filename[:-4].removeprefix(prefix)
+        if key in _GIF_SKIP:
+            continue
         name = _GIF_ALIASES.get(key) or HERO_NAME_OVERRIDES.get(key, key.replace("_", " ").title())
         result[_norm(name)] = (name, os.path.join(HEROES_GIF_DIR, filename))
     return result
@@ -88,7 +94,8 @@ def _build_cards() -> dict[int, Card]:
     rest = []
     for hero in heroes:
         name = hero["championName"]
-        rarity = "legendary" if name in LEGENDARY_HEROES else "mythic" if name in MYTHIC_HEROES else None
+        rarity = "legendary" if name in LEGENDARY_HEROES else "mythic" if name in MYTHIC_HEROES \
+            else "common" if name in FORCED_COMMON else None
         if rarity:
             cards[hero["heroId"]] = Card(hero["heroId"], name, rarity, hero["attribute"], arts[_norm(name)][1])
         else:
