@@ -6,6 +6,8 @@ from .subcom.exp_cmd import handle_give_exp, handle_set_lvl
 from .subcom.sync_cmd import handle_sync_roles
 from utils.slash_commands.sound.subcom.admin_mixer_cmd import handle_admin_mixer
 from utils.slash_commands.adm.subcom.clear_cmd import handle_clear
+from utils.slash_commands.adm.subcom.update_cmd import handle_update
+from utils.config import UPDATES_CHANNEL_ID
 
 class AdmSlashCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
@@ -67,3 +69,15 @@ class AdmSlashCog(commands.Cog):
         amount: int = commands.Param(default=10, description="Number of messages to delete (max 150)")
     ):
         await handle_clear(inter, amount)
+
+    # 8. /adm update [channel_id] — анонс оновлення бота (текст вводиться у модальному вікні)
+    @adm.sub_command(name="update", description="Post a bot update announcement (changelog) to a channel")
+    async def update(
+        self,
+        inter: disnake.ApplicationCommandInteraction,
+        channel_id: str = commands.Param(
+            default=str(UPDATES_CHANNEL_ID),
+            description="Target channel ID (default: updates channel from config)"
+        )
+    ):
+        await handle_update(inter, self.bot, channel_id)
