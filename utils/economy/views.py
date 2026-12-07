@@ -206,10 +206,19 @@ class RoleSelect(disnake.ui.StringSelect):
 class ShopView(disnake.ui.View):
     """Магазин. Показується приховано (ephemeral), тому живе недовго і не persistent."""
 
-    def __init__(self):
+    def __init__(self, owner_id: int | None = None):
         super().__init__(timeout=300)
+        # owner_id задається для префіксної команди !shop: повідомлення публічне,
+        # тому користуватись меню може лише той, хто його відкрив
+        self.owner_id = owner_id
         if SHOP_ROLES:
             self.add_item(RoleSelect())
+
+    async def interaction_check(self, inter: disnake.MessageInteraction) -> bool:
+        if self.owner_id is not None and inter.author.id != self.owner_id:
+            await inter.response.send_message("❌ Это чужое меню, откройте свое: /shop", ephemeral=True)
+            return False
+        return True
 
     @disnake.ui.button(label="Опрос", style=disnake.ButtonStyle.primary, emoji="📊", row=1)
     async def poll_button(self, button: disnake.ui.Button, inter: disnake.MessageInteraction):

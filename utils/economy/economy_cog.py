@@ -31,6 +31,18 @@ def build_baltop_embed() -> disnake.Embed:
     )
 
 
+async def do_transfer(sender: disnake.Member, target: disnake.Member, amount: int) -> str:
+    """Переказ монет. Повертає текст відповіді (успіх або причина відмови)."""
+    if target.bot or target.id == sender.id:
+        return "❌ Нельзя переводить монеты себе или ботам."
+    if amount < 1:
+        return "❌ Сумма должна быть больше нуля."
+    if not try_spend_money(sender.id, amount, sender.display_name):
+        return f"❌ Не хватает монет. У вас {fmt_money(get_balance(sender.id))}."
+    add_user_money(target.id, amount, target.display_name)
+    return f"💸 {sender.mention} перевел {fmt_money(amount)} участнику {target.mention}."
+
+
 class EconomyCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -122,16 +134,8 @@ class EconomyCog(commands.Cog):
         user: disnake.Member = commands.Param(description="Кому перевести"),
         amount: int = commands.Param(description="Сколько монет", ge=1),
     ):
-        if user.bot or user.id == inter.author.id:
-            await inter.response.send_message("❌ Нельзя переводить монеты себе или ботам.", ephemeral=True)
-            return
-        if not try_spend_money(inter.author.id, amount, inter.author.display_name):
-            await inter.response.send_message(
-                f"❌ Не хватает монет. У вас {fmt_money(get_balance(inter.author.id))}.", ephemeral=True
-            )
-            return
-        add_user_money(user.id, amount, user.display_name)
-        await inter.response.send_message(f"💸 {inter.author.mention} перевел {fmt_money(amount)} участнику {user.mention}.")
+        text = await do_transfer(inter.author, user, amount)
+        await inter.response.send_message(text, ephemeral=text.startswith("❌"))
 
     @commands.slash_command(name="shop", description="Магазин: роли, опрос, буст опыта, смена ника")
     async def shop(self, inter: disnake.ApplicationCommandInteraction):
@@ -148,6 +152,16 @@ class EconomyCog(commands.Cog):
             await ctx.send("❌ У ботов нет баланса.")
             return
         await ctx.send(embed=build_balance_embed(member))
+
+    @commands.command(name="pay", aliases=["give"])
+    async def pay_prefix(self, ctx: commands.Context, member: disnake.Member, amount: int):
+        """Переказ монет: !pay @user 100"""
+        await ctx.send(await do_transfer(ctx.author, member, amount))
+
+    @commands.command(name="shop", aliases=["store"])
+    async def shop_prefix(self, ctx: commands.Context):
+        """Магазин: !shop (меню працює лише для автора команди)"""
+        await ctx.send(embed=build_shop_embed(ctx.author.id), view=ShopView(owner_id=ctx.author.id))
 
     @commands.command(name="baltop", aliases=["richest"])
     async def baltop_prefix(self, ctx: commands.Context):

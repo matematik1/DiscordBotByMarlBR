@@ -1,3 +1,4 @@
+import logging
 import os
 import sys
 import subprocess
@@ -7,6 +8,10 @@ from disnake.ext import commands
 from utils.config import SUBCOMMANDS, AUTO_ROLE_ID, SECOND_BOT_ID, VERIFICATION_ROLE_ID
 
 load_dotenv()
+
+# Вмикаємо логи disnake: так видно помилки синхронізації слеш-команд (раніше вони були невидимі)
+logging.basicConfig(level=logging.WARNING)
+logging.getLogger("disnake").setLevel(logging.INFO)
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 
 intents = disnake.Intents.default()
@@ -27,6 +32,9 @@ bot.is_restarting = False
 @bot.event
 async def on_ready():
     print(f'Logged in as {bot.user.name} ({bot.user.id})')
+    # Діагностика: скільки слеш-команд бот зареєстрував і для яких серверів
+    print(f'Слеш-команд зареєстровано: {len(bot.all_slash_commands)}; '
+          f'test_guilds: {bot.test_guilds}; сервери бота: {[g.id for g in bot.guilds]}')
 
 @bot.event
 async def on_member_join(member: disnake.Member):
@@ -89,8 +97,8 @@ async def help_command(ctx: commands.Context):
         value=(
             "• `!balance [user]` — баланс монет (псевдонимы: `!bal`, `!money`)\n"
             "• `!baltop` — самые богатые участники\n"
-            "• `/shop` — магазин: роли, опрос, буст опыта, смена ника\n"
-            "• `/pay @user <сумма>` — перевести монеты\n"
+            "• `!shop` или `/shop` — магазин: роли, опрос, буст опыта, смена ника\n"
+            "• `!pay @user <сумма>` или `/pay` — перевести монеты\n"
             "• `!dle` или `/dle` — угадай героя дня и получи монеты"
         ),
         inline=False
