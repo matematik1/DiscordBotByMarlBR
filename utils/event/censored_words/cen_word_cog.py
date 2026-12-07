@@ -7,6 +7,22 @@ import random
 import re
 import asyncio
 
+# "Ame" ловимо лише як окреме слово, щоб не чіпати "game", "name", "frame" тощо
+AME_PATTERN = re.compile(r"(?<![a-zа-яё0-9])(?:ame|аме)(?![a-zа-яё0-9])")
+
+
+def is_censored(word: str, text: str) -> bool:
+    """Чи містить текст заборонене слово.
+
+    Числа (напр. "67") шукаємо лише як окреме число, щоб не реагувати на "1672" чи "167".
+    Інші слова шукаємо як підрядок, як і раніше.
+    """
+    word = word.lower()
+    if word.isdigit():
+        return re.search(rf"(?<!\d){re.escape(word)}(?!\d)", text) is not None
+    return word in text
+
+
 class CensoredWords(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.Bot = bot
@@ -14,6 +30,9 @@ class CensoredWords(commands.Cog):
     @commands.Cog.listener()
     async def on_message(self, message: disnake.Message):
         if message.author.bot:
+            return
+        # У ЛС немає сервера, а в автора немає ролей і guild_permissions (раніше це ламало обробник)
+        if message.guild is None or not isinstance(message.author, disnake.Member):
             return
         if message.author.guild_permissions.administrator:
             return
@@ -26,12 +45,12 @@ class CensoredWords(commands.Cog):
             return
 
         for word in CENSORED_WORDS:
-            if word.lower() in content_lower:
+            if is_censored(word, content_lower):
                 try:
                     await message.delete()
 
                     await message.channel.send(
-                        f"Yo {message.author.mention}, don't call him that a fucking Skeeter.",
+                        f"Эй, {message.author.mention}, не называй его так, чертов скитер.",
                         delete_after=5.0
                     )
                 except disnake.Forbidden:
@@ -39,14 +58,15 @@ class CensoredWords(commands.Cog):
                 except disnake.HTTPException as e:
                     print(f"HTTP EROR: {e}")
 
-                break
+                # Повідомлення вже видалене, далі перевіряти немає сенсу
+                return
 
-        if "ame" in content_lower or "аме" in content_lower:
+        if AME_PATTERN.search(content_lower):
             try:
                 await message.delete()
 
                 await message.channel.send(
-                    f"Oh, my beloved Ame he's not The International champion again; he's second once more.",
+                    f"О, любимый Ame снова не чемпион The International, опять вторые.",
                     delete_after=3.0
                 )
             except disnake.Forbidden:
@@ -69,7 +89,9 @@ class CensoredWords(commands.Cog):
                 try:
                     if any(role.id == int(TROLL_ROLE_ID) for role in message.author.roles):
                         try:
-                            await message.author.add_roles(TROLL_ROLE_ID)
+                            # add_roles потребує обʼєкт ролі, а не число (ID)
+                            troll_role = message.guild.get_role(TROLL_ROLE_ID)
+                            await message.author.add_roles(troll_role)
                         except Exception as e:
                             print(f"Error in given troll role: {e}")
 

@@ -1,7 +1,7 @@
-disnake[voice]
-python-dotenv
-aiohttp
-Pillow
+disnake[voice]>=2.10,<3   # потрібна 2.10+: нативні опитування (poll) для магазину
+python-dotenv>=1.0
+aiohttp>=3.9
+Pillow>=10.0
 tzdata
 yt-dlp
 

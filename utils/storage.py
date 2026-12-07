@@ -219,6 +219,19 @@ def get_user_money(user_id: int) -> dict:
     user_key = str(user_id)
     return data.get(user_key, {"user_id": user_id, "username": "Unknown", "money": 0})
 
+def try_spend_money(user_id: int, amount: int, username: str = None) -> bool:
+    """Списує суму з балансу, тільки якщо коштів вистачає.
+
+    Повертає True, якщо списання відбулося, і False, якщо грошей замало.
+    Усі операції з файлами синхронні, тому між перевіркою та списанням
+    інша команда бота не встигне змінити баланс.
+    """
+    amount = int(amount)
+    if amount < 0 or get_user_money(user_id).get("money", 0) < amount:
+        return False
+    change_user_money(user_id, -amount, username)
+    return True
+
 def get_money_top_users(limit: int = 10) -> list[dict]:
     ensure_data_dir()
     with open(DATA_MONEY_FILE, "r", encoding="utf-8") as f:

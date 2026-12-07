@@ -1,7 +1,23 @@
 import disnake
 from disnake.ext import commands
-from utils.event.dle.storage import get_current_hero
+
+from utils.config import DLE_REWARD_MAX, DLE_REWARD_MIN, CURRENCY_SYMBOL
 from utils.event.dle.views import DLEView
+
+
+def build_dle_embed() -> disnake.Embed:
+    """Embed панелі DLE (спільний для префіксної та слеш-команди)."""
+    return disnake.Embed(
+        title="🎮 DLE: Dota Daily Guess",
+        description=(
+            "Угадай героя дня! Нажми кнопку и введи имя героя, "
+            "бот подскажет, какие признаки совпали.\n\n"
+            f"Награда: от **{DLE_REWARD_MIN}** до **{DLE_REWARD_MAX}** {CURRENCY_SYMBOL}. "
+            "Чем меньше попыток, тем больше награда."
+        ),
+        color=disnake.Color.blurple(),
+    )
+
 
 class DLECog(commands.Cog):
     def __init__(self, bot: commands.Bot):
@@ -9,28 +25,17 @@ class DLECog(commands.Cog):
 
     @commands.command(name="dle", aliases=["daily_hero"])
     async def dle(self, ctx: commands.Context):
-        embed = disnake.Embed(
-            title="🎮 DLE — Dota Daily Guess",
-            description="Guess the hero of the day!\n\n Use the button below to make your guess.",
-            color=disnake.Color.blurple()
-        )
-
-        await ctx.send(
-            embed=embed,
-            view=DLEView()
-        )
+        """Показує панель DLE: !dle"""
+        await ctx.send(embed=build_dle_embed(), view=DLEView())
 
     @commands.command(name="dle_gh", aliases=["dlegh"])
     @commands.has_permissions(administrator=True)
     async def dle_gh(self, ctx: commands.Context):
-        """Генерація нового щоденного героя (для адміністраторів): !generate_hero"""
-        from utils.event.dle.dle_cog import DLEEventCog
-
+        """Генерація нового щоденного героя (для адміністраторів): !dle_gh"""
         dle_cog = self.bot.get_cog("DLEEventCog")
         if dle_cog:
-            new_hero = dle_cog.generate_daily_hero()
-            hero_name = new_hero.get("championName")
-            hero_id = new_hero.get("heroId")
-            await ctx.send(f"New daily hero generated: {hero_name} (ID: {hero_id})")
+            dle_cog.generate_daily_hero()
+            # Імʼя героя не показуємо, щоб не спойлерити гру
+            await ctx.send("🔄 Новый герой дня загадан, попытки сброшены.", delete_after=10)
         else:
-            await ctx.send("DLEEventCog is not loaded.")
+            await ctx.send("DLEEventCog не загружен.")

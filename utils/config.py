@@ -24,6 +24,37 @@ STRATZ_API_KEY = os.getenv("STRATZ_API_KEY")
 BASE_XP = 100
 XP_INTERCASE = 100
 
+# ---------------------------------------------------------------------------
+# Економіка та магазин
+# ---------------------------------------------------------------------------
+# Назва та символ валюти (використовуються в текстах бота)
+CURRENCY_NAME = "монет"
+CURRENCY_SYMBOL = "🪙"
+
+# Винагорода за DLE: чим менше спроб, тим більша нагорода.
+# нагорода = max(DLE_REWARD_MIN, DLE_REWARD_MAX - (спроби - 1) * DLE_REWARD_STEP)
+DLE_REWARD_MAX = 150
+DLE_REWARD_MIN = 50
+DLE_REWARD_STEP = 20
+
+# Товари "ролі". role_id = 0 означає "ще не налаштовано": такий товар
+# показується в магазині, але купити його не можна.
+# Щоб налаштувати: впишіть справжній ID ролі, назву та ціну.
+SHOP_ROLES = [
+    {"key": "role_1", "role_id": 0, "name": "Роль 1 (замените)", "price": 500,
+     "description": "Заглушка: впишите ID роли в utils/config.py"},
+    {"key": "role_2", "role_id": 0, "name": "Роль 2 (замените)", "price": 1000,
+     "description": "Заглушка: впишите ID роли в utils/config.py"},
+    {"key": "role_3", "role_id": 0, "name": "Роль 3 (замените)", "price": 2500,
+     "description": "Заглушка: впишите ID роли в utils/config.py"},
+]
+
+# Опитування (poll) за валюту
+POLL_PRICE = 300            # ціна одного опитування
+POLL_DURATION_HOURS = 24    # скільки триває опитування
+POLL_MIN_OPTIONS = 2        # мінімум варіантів відповіді
+POLL_MAX_OPTIONS = 5        # максимум варіантів відповіді
+
 DOTA_POSITIONS = [
     "Pos 1 (Safe Lane Carry)", 
     "Pos 2 (Mid Lane)", 

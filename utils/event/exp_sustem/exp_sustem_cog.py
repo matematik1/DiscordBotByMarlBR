@@ -2,10 +2,9 @@ import random
 import time
 import disnake
 from disnake.ext import commands
-import os
 
-from utils.event.exp_sustem.helpers import get_exp_for_lvl, check_level_up
-from utils.storage import add_user_exp, get_user_exp, set_user_level, get_top_users
+from utils.event.exp_sustem.helpers import check_level_up
+from utils.storage import add_user_exp, update_user_exp_and_lvl
 
 class ExpSystem(commands.Cog):
     def __init__(self, bot: commands.Bot):
@@ -60,9 +59,11 @@ class ExpSystem(commands.Cog):
         remaining_xp, new_lvl, did_level_up = check_level_up(current_xp, current_lvl)
 
         if did_level_up:
-            set_user_level(user_id, new_lvl)
+            # Зберігаємо і новий рівень, і залишок XP (як у голосовій активності).
+            # Раніше змінювався лише рівень, тому XP не списувався і рівні росли надто швидко.
+            update_user_exp_and_lvl(user_id, remaining_xp, new_lvl, username=message.author.display_name)
             await message.channel.send(
-                f"🎉 WOW IT'S IDIOT UP LVL XD {message.author.mention} HE NOW HAS LVL**{new_lvl}**!"
+                f"🎉 Ого, {message.author.mention} апнул уровень! Теперь у него **{new_lvl}** лвл."
             )
 
 def setup(bot: commands.Bot):

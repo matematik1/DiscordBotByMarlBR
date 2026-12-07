@@ -1,222 +1,161 @@
-\# 🛡️ MarlBR Bot — LEGALIZE Community \& Dota 2 Clan Assistant
-
-
+# 🛡️ MarlBR Bot — помічник спільноти LEGALIZE та Dota 2 клану
 
 <p align="center">
-
-&#x20; <img src="img/CONNECTED_PANEL_IMG_EU.png" alt="MarlBR Banner" width="650"/>
-
+  <img src="img/CONNECTED_PANEL_IMG_EU.png" alt="MarlBR Banner" width="650"/>
 </p>
-
-
 
 <p align="center">
-
-&#x20; <img src="https://img.shields.io/badge/Python-3.11%2B-blue?style=for-the-badge\&logo=python" alt="Python Version"/>
-
-&#x20; <img src="https://img.shields.io/badge/Disnake-2.9%2B-blueviolet?style=for-the-badge\&logo=discord" alt="Disnake Version"/>
-
-&#x20; <img src="https://img.shields.io/badge/Dota%202-API%20Integration-red?style=for-the-badge\&logo=steam" alt="Dota 2"/>
-
-&#x20; <img src="https://img.shields.io/badge/Status-Active%20Development-success?style=for-the-badge" alt="Status"/>
-
+  <img src="https://img.shields.io/badge/Python-3.11%2B-blue?style=for-the-badge&logo=python" alt="Python"/>
+  <img src="https://img.shields.io/badge/Disnake-2.10%2B-blueviolet?style=for-the-badge&logo=discord" alt="Disnake"/>
+  <img src="https://img.shields.io/badge/Dota%202-API-red?style=for-the-badge&logo=steam" alt="Dota 2"/>
 </p>
-
-
-
-\---
-
-
-
-\## 📌 Overview
-
-
-
-\*\*MarlBR Bot\*\* is an interactive Discord bot tailored for the \*\*LEGALIZE\*\* Discord community and the \*\*MarlBR\*\* competitive Dota 2 clan. It automates server management, handles clan membership synchronization, verifies Steam accounts via in-game profile inspection, and dynamically assigns rank roles corresponding to active Dota 2 medals.
-
-
-
-\---
-
-
-
-\## ✨ Key Features
-
-
-
-\### 🎮 Dota 2 Clan \& Profile Integration
-
-\- \*\*Steam Account Verification:\*\* Secure linking flow using verification codes placed inside Steam's `Real Name` field.
-
-\- \*\*Rank Tier Synchronization:\*\* Automatic fetching of rank tiers via OpenDota/Steam APIs with dynamic Discord role assignment (`Recruit` to `Immortal`).
-
-\- \*\*Profile Quick Links:\*\* Fast access buttons to third-party tracker statistics including Dotabuff, OpenDota, and Stratz.
-
-\- \*\*Item \& Hero Visualizers:\*\* Dynamic Pillow-powered inventory assembly and custom hero asset previews.
-
-
-
-\### 🌐 Interactive Webhook \& Connection Panel
-
-\- \*\*Persistent Connection Views:\*\* Interactive buttons that never expire across bot restarts (`timeout=None`).
-
-\- \*\*Modal Input:\*\* Clean modal windows for members to submit their Steam ID or Friend ID without cluttering public channels.
-
-\- \*\*Bilingual Interface:\*\* Support for English and Russian localized UI cards and guidance messages.
-
-
-
-\### ⚙️ Guild Economy \& Automated Scheduling
-
-\- \*\*Automated Salary Loop:\*\* Timed payouts tied to server roles with cross-guild deduplication and troll-role protection.
-
-\- \*\*Admin Control Suite:\*\* Remote process control with persistent voice state cleanup and restart handlers.
-
-
-
-\---
-
-
-
-\## 🏗️ Project Architecture
-
-
-├── img/                               # Visual assets \& banner graphics
-
-├── utils/
-
-│   ├── commands/
-
-│   │   ├── adm/                       # Administrative command submodules
-
-│   │   └── dota/                      # Dota 2 verification views \& profile tools
-
-│   │       ├── subcom/connect\_cmd.py  # Verification logic \& code generation
-
-│   │       └── helpers.py             # Steam API callers \& role mappers
-
-│   ├── slash\_commands/
-
-│   │   └── adm/                       # Application command handlers (close, restart)
-
-│   ├── webhook/                       # Webhook \& UI panel system
-
-│   │   ├── helpers.py                 # Embed templates \& localized text
-
-│   │   ├── views.py                   # ConnectModal \& ConnectProfileView
-
-│   │   ├── webhook\_cog.py             # Main slash command group \& Cog registration
-
-│   │   └── subcom/
-
-│   │       └── connect\_panel.py       # Channel panel dispatch handler
-
-│   ├── config.py                      # Bot tokens, API keys, role configurations
-
-│   └── storage.py                     # Account linking database handlers
-
-├── main.py                            # Entry point, event loop \& Cog loader
-
-└── README.md
 
 ---
 
+## 📌 Огляд
 
-\## 🚀 Getting Started
+**MarlBR Bot** — Discord-бот на [disnake](https://docs.disnake.dev/) для спільноти **LEGALIZE** та Dota 2 клану **MarlBR**.
+Бот навмисно працює під **один сервер**: ID сервера жорстко прописаний у `test_guilds` у `main.py`.
+Тексти для користувачів написані **російською**, коментарі в коді — **українською**.
 
+## ✨ Можливості
 
+- **Dota 2:** прив'язка Steam-акаунта, профіль, ранг, автоматична видача рольових рангів, ролл, випадковий герой.
+- **XP та рівні:** досвід за текст і за голосову активність, `/rank`, `/top`.
+- **Економіка:** валюта «монети 🪙», зарплата за ролі, баланс, топ багатіїв.
+- **Магазин:** купівля ролей і платного опитування (poll).
+- **DLE (щоденний герой):** вгадай героя Dota 2 за підказками й отримай монети.
+- **Саундпад, дуелі, пошук тіммейтів (`!play`), панель підключення (webhook).**
+- **Модерація:** цензор слів і тролінг-відповіді.
 
-\### Prerequisites
+---
 
+## 💰 Економіка та магазин
 
+| Команда | Опис |
+| :--- | :--- |
+| `/balance [user]`, `!balance`, `!bal` | Баланс монет |
+| `/baltop`, `!baltop` | Топ-10 за монетами |
+| `/shop` | Магазин: ролі (випадаючий список) і кнопка «Купить опрос» |
 
-\- Python 3.10+ (Python 3.11+ recommended)
+Монети надходять:
+- **зарплатою** за ролі (див. `SALARY_CONFIG` у `utils/event/money_system/helpers.py`; учасники з тролі-роллю зарплату не отримують);
+- **за DLE** (див. нижче).
 
-\- Steam Web API Key (https://steamcommunity.com/dev/apikey)
+### Налаштування магазину (`utils/config.py`)
 
-\- Discord Bot Token with Message Content and Server Members Gateway Intents enabled.
+```python
+SHOP_ROLES = [
+    {"key": "role_1", "role_id": 0, "name": "Роль 1", "price": 500, "description": "..."},
+]
+POLL_PRICE = 300            # ціна опитування
+POLL_DURATION_HOURS = 24    # тривалість опитування
+POLL_MIN_OPTIONS = 2
+POLL_MAX_OPTIONS = 5
+```
 
+`role_id = 0` — заглушка: товар видно в магазині, але купити його поки не можна.
+Щоб додати реальну роль, впишіть її ID, назву й ціну. У Discord до **25** товарів у списку.
+Роль бота має стояти **вище** за ролі, які він видає (інакше гроші автоматично повертаються).
 
+## 🎮 DLE: щоденний герой
 
-\### Installation
+`/dle` або `!dle` — панель з кнопками. Гравець натискає «Угадать героя», вводить ім'я
+(повне або скорочення на кшталт `pa`, `am`, `sf`) і бачить порівняння з загаданим героєм:
+стать, вид, атрибут, лінія, дальність, складність, рік виходу (✅ збіг, 🟡 частково, ❌ ні, ⬆️⬇️ новіший/старіший).
 
+- Герой змінюється щодоби за київським часом, спроби скидаються.
+- Нагорода за відгадку: `max(DLE_REWARD_MIN, DLE_REWARD_MAX - (спроби - 1) * DLE_REWARD_STEP)`, налаштовується в `utils/config.py`. Нагорода дається один раз на добу.
+- Панель persistent: кнопки працюють і після перезапуску бота.
+- `!dle_gh` (адмін) — примусово загадати нового героя.
 
+## 🏗️ Структура проєкту
 
-1\. Clone the repository:
+```
+├── main.py                      # Точка входу, intents, завантаження розширень, !help
+├── .env.example                 # Шаблон змінних середовища
+├── requirements.txt
+├── utils/
+│   ├── config.py                # ID ролей/каналів, економіка, магазин, нагороди DLE
+│   ├── storage.py               # JSON-сховище (data/): користувачі, XP, гроші
+│   ├── commands/                # Префіксні команди (!dota, !rank, !sound, !dle ...)
+│   ├── slash_commands/          # Слеш-команди (/dota, /rank, /duel, /dle ...)
+│   ├── economy/                 # Баланс, топ, магазин, купівля ролей та опитувань
+│   ├── event/
+│   │   ├── dle/                 # Логіка DLE (game), стан (storage), UI (views)
+│   │   ├── exp_sustem/          # XP за текст
+│   │   ├── voice_activity/      # XP та повідомлення голосу
+│   │   ├── money_system/        # Зарплата за ролі
+│   │   ├── censored_words/      # Цензор і тролінг-відповіді
+│   │   └── steam_ver/           # Перевірка рангових ролей
+│   └── webhook/                 # Панель підключення Steam
+├── soundboard/, img/, video/    # Ресурси
+└── data/                        # Створюється ботом (не комітиться)
+```
 
-&#x20;  git clone https://github.com/matematik1/DiscordBotByMarlBR.git
+## 🚀 Запуск
 
-&#x20;  cd DiscordBotByMarlBR
+### Вимоги
 
+- Python **3.11+** (перевірено на 3.13)
+- FFmpeg у `PATH` (для голосу)
+- Токен Discord-бота з увімкненими інтентами Message Content, Server Members, Presence
+- Steam Web API ключ: https://steamcommunity.com/dev/apikey
 
+### Версії залежностей
 
-2\. Set up a virtual environment:
+| Пакет | Версія |
+| :--- | :--- |
+| disnake[voice] | >= 2.10, < 3 (потрібно 2.10+ для опитувань; перевірено на 2.12) |
+| python-dotenv | >= 1.0 |
+| aiohttp | >= 3.9 |
+| Pillow | >= 10.0 |
+| tzdata, yt-dlp | остання |
 
-&#x20;  python -m venv venv
+### Кроки
 
-&#x20;  source venv/bin/activate  # On Windows: venv\\Scripts\\activate
+```bash
+git clone https://github.com/matematik1/DiscordBotByMarlBR.git
+cd DiscordBotByMarlBR
+python -m venv venv
+source venv/bin/activate        # Windows: venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env            # Windows: copy .env.example .env
+# впишіть значення в .env
+python main.py
+```
 
+### Змінні середовища (`.env`)
 
+| Змінна | Опис |
+| :--- | :--- |
+| `BOT_TOKEN` | Токен Discord-бота |
+| `STEAM_API_KEY` | Steam Web API ключ (домен при реєстрації: `DiscordBotMalbr`) |
+| `STRATZ_API_KEY` | Ключ Stratz API (статистика профілю) |
 
-3\. Install dependencies:
+> ⚠️ Файл `.env` у `.gitignore`. Ніколи не комітьте ключі. Якщо ключ потрапив у git або чат, відкличте його й видайте новий.
+> На хостингу впишіть `STEAM_API_KEY` у `.env` (або в змінні середовища панелі).
 
-&#x20;  pip install -r requirements.txt
+### Налаштування сервера (`utils/config.py`)
 
+ID каналів, ролей (авто-роль, роль «адекватного», тролі-роль, ранги Dota), ID сервера (`test_guilds` у `main.py`),
+а також параметри економіки: `CURRENCY_*`, `SHOP_ROLES`, `POLL_*`, `DLE_REWARD_*`.
 
+## 📋 Основні команди
 
-4\. Configuration:
-
-&#x20;  Configure your environment variables or update utils/config.py:
-
-&#x20;  BOT\_TOKEN = "YOUR\_DISCORD\_BOT\_TOKEN"
-
-&#x20;  STEAM\_API\_KEY = "YOUR\_STEAM\_API\_KEY"
-
-&#x20;  DOTA\_RANK\_ID = {
-
-&#x20;      1: 123456789012345678,  # Recruit
-
-&#x20;      8: 123456789012345678   # Immortal
-
-&#x20;  }
-
-
-
-5\. Run the bot:
-
-&#x20;  python main.py
-
-
-
-\---
-
-
-
-\## 📋 Slash Commands Overview
-
-
-
-| Command | Scope | Description |
-
+| Команда | Хто | Опис |
 | :--- | :--- | :--- |
+| `/shop`, `/balance`, `/baltop` | Усі | Економіка та магазин |
+| `/dle`, `!dle` | Усі | Гра «вгадай героя дня» |
+| `/rank`, `/exp`, `/top` | Усі | Рівень, XP, таблиця лідерів |
+| `/dota connect\|profile\|roll\|random\|hero` | Усі | Dota 2 |
+| `/duel shootout\|roulette` | Усі | Дуелі |
+| `/play`, `/sound` | Усі | Пошук гравців, саундпад |
+| `/webhook panel` | Адмін | Надіслати панель підключення |
+| `/adm give_exp\|set_lvl\|sync_roles\|clear\|sound\|restart\|close` | Адмін | Адміністрування |
+| `!dle_gh` | Адмін | Загадати нового героя DLE |
+| `!help` | Усі | Повний список команд |
 
-| `/webhook panel` | Admins | Dispatches the interactive profile link card to the designated channel. |
+## 🛡️ Ліцензія
 
-| `/adm restart` | Admins | Gracefully disconnects voice sessions and reboots the bot instance. |
-
-| `/adm close` | Admins | Terminates Gateway connection and safely halts execution. |
-
-| `!dota connect <id>` | Members | Prefix-based direct Steam ownership verification flow. |
-
-
-
-\---
-
-
-
-\## 🛡️ License
-
-
-
-Distributed under the MIT License. See `LICENSE` for further details. Built specifically for \*\*LEGALIZE\*\* and Clan \*\*MarlBR\*\*.
-
+MIT. Створено для спільноти **LEGALIZE** та клану **MarlBR**.

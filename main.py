@@ -54,9 +54,10 @@ async def on_member_join(member: disnake.Member):
 
 @bot.command(name="help", aliases=["h"])
 async def help_command(ctx: commands.Context):
+    """Список всех модулей и команд бота (тексты для пользователей на русском)."""
     embed = disnake.Embed(
-        title="📖 Bot Command Center",
-        description="Here is the list of all available bot modules and commands:",
+        title="📖 Центр команд бота",
+        description="Список доступных модулей и команд:",
         color=disnake.Color.blurple()
     )
 
@@ -64,68 +65,81 @@ async def help_command(ctx: commands.Context):
     embed.add_field(
         name="🎮 Dota 2 (`!dota` / `!d`)",
         value=(
-            "• `!d help` — Open detailed Dota 2 command menu (alias: `!d h`)\n"
-            "• `!d connect <SteamID>` — Link your Steam account\n"
-            "• `!d profile [SteamID]` — Display rank, win rate, and recent games\n"
-            "• `!d roll [min-max]` — Roll dice with animation (e.g., `!d roll 100-200`)"
+            "• `!d help` — подробное меню команд Dota 2 (псевдоним: `!d h`)\n"
+            "• `!d connect <SteamID>` — привязать Steam-аккаунт\n"
+            "• `!d profile [SteamID]` — ранг, винрейт и последние игры\n"
+            "• `!d roll [min-max]` — бросить кубик с анимацией (например, `!d roll 100-200`)"
         ),
         inline=False
     )
 
-    # 2. EXPERIENCE & LEVELS
+    # 2. ДОСВІД ТА РІВНІ
     embed.add_field(
-        name="✨ Experience & Levels",
+        name="✨ Опыт и уровни",
         value=(
-            "• `!rank [user]` — View your level and XP progress (aliases: `!lvl`, `!level`)\n"
-            "• `!top` — Show server experience leaderboard (aliases: `!t`, `!lider`)"
+            "• `!rank [user]` — ваш уровень и прогресс XP (псевдонимы: `!lvl`, `!level`)\n"
+            "• `!top` — таблица лидеров по опыту (псевдонимы: `!t`, `!lider`)"
         ),
         inline=False
     )
 
-    # 3. PARTY FINDER (PLAY)
+    # 3. ЕКОНОМІКА, МАГАЗИН ТА DLE
     embed.add_field(
-        name="👥 Party Finder (`!play` / `!p`)",
+        name="💰 Экономика и магазин",
         value=(
-            "• `!play help` — View party lobby controls and instructions\n"
-            "• `!play q` — Open interactive party search lobby with reaction buttons"
+            "• `!balance [user]` — баланс монет (псевдонимы: `!bal`, `!money`)\n"
+            "• `!baltop` — самые богатые участники\n"
+            "• `/shop` — магазин: роли и покупка опроса\n"
+            "• `!dle` или `/dle` — угадай героя дня и получи монеты"
+        ),
+        inline=False
+    )
+
+    # 4. ПОШУК ГРАВЦІВ (PLAY)
+    embed.add_field(
+        name="👥 Поиск пати (`!play` / `!p`)",
+        value=(
+            "• `!play help` — управление лобби и инструкция\n"
+            "• `!play q` — открыть интерактивное лобби поиска игроков"
         ),
         inline=False
     )
 
     embed.add_field(
-        name="⚔️ Duels (`!duel`)",
+        name="⚔️ Дуэли (`!duel`)",
         value=(
-            "• `!duel @user` — Classic 50/50 western shootout\n"
-            "• `!duel rr @user` — Step-by-step 6-round Russian Roulette"
+            "• `!duel @user` — классическая дуэль 50/50\n"
+            "• `!duel rr @user` — русская рулетка на 6 раундов"
         ),
         inline=False
     )
 
-    # 4. SOUNDPAD / AUDIO
+    # 5. САУНДПАД
     embed.add_field(
-        name="🔊 Soundpad (`!sound` / `!s`)",
+        name="🔊 Саундпад (`!sound` / `!s`)",
         value=(
-            "• `!sound help` — Show soundpad commands and audio usage\n"
-            "• `!sound <name/id>` — Play sound effect or track in your voice channel\n"
-            "• `!sound stop` — Stop sound playback and leave voice"
+            "• `!sound help` — команды саундпада\n"
+            "• `!sound <name/id>` — проиграть звук в вашем голосовом канале\n"
+            "• `!sound stop` — остановить воспроизведение и выйти из голосового"
         ),
         inline=False
     )
 
-    # 5. ADMINISTRATION
+    # 6. АДМІНІСТРУВАННЯ
     embed.add_field(
-        name="⚙️ Administration (`!adm` / `!a`)",
+        name="⚙️ Администрирование (`!adm` / `!a`)",
         value=(
-            "• `!adm help` — Open detailed administrator tools panel (alias: `!a h`)\n"
-            "• `!adm clear <n>` — Delete recent channel messages\n"
-            "• `!adm exp <amount> [user]` — Add or remove user XP\n"
-            "• `!adm exp_update` — Fix XP float rounding and recalculate levels (alias: `!a e_u`)"
+            "• `!adm help` — панель инструментов администратора (псевдоним: `!a h`)\n"
+            "• `!adm clear <n>` — удалить последние сообщения в канале\n"
+            "• `!adm exp <amount> [user]` — добавить или убрать XP\n"
+            "• `!adm exp_update` — исправить округление XP и пересчитать уровни (`!a e_u`)\n"
+            "• `!dle_gh` — загадать нового героя DLE"
         ),
         inline=False
     )
 
     embed.set_footer(
-        text=f"Requested by {ctx.author.display_name}",
+        text=f"Запросил {ctx.author.display_name}",
         icon_url=ctx.author.display_avatar.url
     )
 
@@ -135,6 +149,7 @@ EXTENSIONS = [
     "utils.commands.commands_cog",
     "utils.event.event_cog",
     "utils.slash_commands.slash_commands_cog",
+    "utils.economy.economy_cog",
     "utils.webhook.webhook_cog",
     "utils.event.voice_activity.voice_activity_msg.voice_msg_cog"
 ]
