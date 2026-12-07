@@ -1,5 +1,5 @@
 """Інтерфейс магазину: вибір ролі, кнопки товарів і модальні вікна (опитування, нік)."""
-import time
+import traceback
 from datetime import timedelta
 
 import disnake
@@ -10,7 +10,7 @@ from utils.config import (
 )
 from utils.storage import add_user_money, try_spend_money
 from .currency import fmt_money
-from .helpers import final_price, get_balance
+from .helpers import final_price, get_balance, shop_items
 from .state import add_boost, add_role_expiry
 
 # Ліміти Discord для нативних опитувань і нікнейму
@@ -100,6 +100,9 @@ class PollModal(disnake.ui.Modal):
             ],
         )
 
+    async def on_error(self, error: Exception, inter: disnake.ModalInteraction) -> None:
+        await _modal_error(error, inter)
+
     async def callback(self, inter: disnake.ModalInteraction):
         question = inter.text_values["question"].strip()
         options = [line.strip() for line in inter.text_values["options"].splitlines() if line.strip()]
@@ -143,6 +146,13 @@ class PollModal(disnake.ui.Modal):
         )
 
 
+async def _modal_error(error: Exception, inter: disnake.ModalInteraction) -> None:
+    """Спільна обробка помилок модалок: лог у консоль і відповідь користувачу."""
+    traceback.print_exception(type(error), error, error.__traceback__)
+    if not inter.response.is_done():
+        await inter.response.send_message("⚠️ Что-то пошло не так, попробуйте еще раз.", ephemeral=True)
+
+
 class NicknameModal(disnake.ui.Modal):
     """Вікно зміни нікнейму (платно)."""
 
@@ -152,6 +162,9 @@ class NicknameModal(disnake.ui.Modal):
             custom_id="shop:nick_modal",
             components=[disnake.ui.TextInput(label="Новый ник", custom_id="nick", min_length=2, max_length=NICK_MAX)],
         )
+
+    async def on_error(self, error: Exception, inter: disnake.ModalInteraction) -> None:
+        await _modal_error(error, inter)
 
     async def callback(self, inter: disnake.ModalInteraction):
         nick = inter.text_values["nick"].strip()
@@ -180,39 +193,47 @@ class NicknameModal(disnake.ui.Modal):
         )
 
 
-class RoleSelect(disnake.ui.StringSelect):
-    def __init__(self):
+class BuyButton(disnake.ui.Button):
+    """Кнопка покупки одного товару. Підпис містить назву й актуальну ціну."""
+
+    def __init__(self, item: dict, user_id: int):
+        price = final_price(user_id, item["price"])
         super().__init__(
-            placeholder="Купить роль...",
-            options=[
-                disnake.SelectOption(
-                    label=f"{item['name']} ({item['price']})"[:100],
-                    value=item["key"],
-                    description=item["description"][:100],
-                )
-                for item in SHOP_ROLES
-            ],
-            custom_id="shop:role_select",
+            label=f"{item['name']} · {price}"[:80],
+            emoji=item["emoji"],
+            style=disnake.ButtonStyle.success if item["kind"] == "role" else disnake.ButtonStyle.primary,
+            custom_id=f"shop:buy:{item['key']}",
         )
+        self.item = item
 
     async def callback(self, inter: disnake.MessageInteraction):
-        item = next((i for i in SHOP_ROLES if i["key"] == self.values[0]), None)
-        if item is None:
-            await inter.response.send_message("❌ Товар не найден.", ephemeral=True)
-            return
-        await buy_role(inter, item)
+        kind = self.item["kind"]
+        if kind == "role":
+            await buy_role(inter, self.item["role"])
+        elif kind == "boost":
+            await buy_boost(inter)
+        else:
+            # Опитування й зміна ніка потребують форми. Баланс перевіряємо до її показу
+            price = final_price(inter.author.id, self.item["price"])
+            if get_balance(inter.author.id) < price:
+                await _not_enough(inter, price)
+                return
+            await inter.response.send_modal(PollModal() if kind == "poll" else NicknameModal())
 
 
 class ShopView(disnake.ui.View):
-    """Магазин. Показується приховано (ephemeral), тому живе недовго і не persistent."""
+    """Магазин: окрема кнопка на кожен товар (максимум 25 товарів, ліміт Discord).
 
-    def __init__(self, owner_id: int | None = None):
+    Показується приховано (ephemeral), тому живе недовго і не persistent.
+    """
+
+    def __init__(self, user_id: int, owner_id: int | None = None):
         super().__init__(timeout=300)
         # owner_id задається для префіксної команди !shop: повідомлення публічне,
         # тому користуватись меню може лише той, хто його відкрив
         self.owner_id = owner_id
-        if SHOP_ROLES:
-            self.add_item(RoleSelect())
+        for item in shop_items()[:25]:
+            self.add_item(BuyButton(item, user_id))
 
     async def interaction_check(self, inter: disnake.MessageInteraction) -> bool:
         if self.owner_id is not None and inter.author.id != self.owner_id:
@@ -220,23 +241,8 @@ class ShopView(disnake.ui.View):
             return False
         return True
 
-    @disnake.ui.button(label="Опрос", style=disnake.ButtonStyle.primary, emoji="📊", row=1)
-    async def poll_button(self, button: disnake.ui.Button, inter: disnake.MessageInteraction):
-        # Баланс перевіряємо ще до показу форми, щоб не змушувати вводити даремно
-        price = final_price(inter.author.id, POLL_PRICE)
-        if get_balance(inter.author.id) < price:
-            await _not_enough(inter, price)
-            return
-        await inter.response.send_modal(PollModal())
-
-    @disnake.ui.button(label="Буст опыта", style=disnake.ButtonStyle.primary, emoji="⚡", row=1)
-    async def boost_button(self, button: disnake.ui.Button, inter: disnake.MessageInteraction):
-        await buy_boost(inter)
-
-    @disnake.ui.button(label="Смена ника", style=disnake.ButtonStyle.primary, emoji="✏️", row=1)
-    async def nick_button(self, button: disnake.ui.Button, inter: disnake.MessageInteraction):
-        price = final_price(inter.author.id, NICKNAME_PRICE)
-        if get_balance(inter.author.id) < price:
-            await _not_enough(inter, price)
-            return
-        await inter.response.send_modal(NicknameModal())
+    async def on_error(self, error: Exception, item, inter: disnake.MessageInteraction) -> None:
+        # Показуємо помилку в консолі і відповідаємо користувачу, щоб не було "didn't respond in time"
+        traceback.print_exception(type(error), error, error.__traceback__)
+        if not inter.response.is_done():
+            await inter.response.send_message("⚠️ Что-то пошло не так, попробуйте еще раз.", ephemeral=True)

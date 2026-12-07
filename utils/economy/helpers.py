@@ -64,33 +64,51 @@ def build_balance_embed(member: disnake.Member) -> disnake.Embed:
     return embed
 
 
+def shop_items() -> list[dict]:
+    """Єдиний список товарів магазину (ролі з конфігу + опитування, буст, нік).
+
+    Кожен товар: kind (role/poll/boost/nick), key, name, price, description, emoji.
+    З цього списку будуються і embed, і кнопки, тому ціни завжди збігаються.
+    """
+    items = [
+        {"kind": "role", "key": r["key"], "name": r["name"], "price": r["price"], "emoji": "🎭",
+         "description": r["description"], "role": r}
+        for r in SHOP_ROLES
+    ]
+    items += [
+        {"kind": "poll", "key": "poll", "name": "Опрос", "price": POLL_PRICE, "emoji": "📊",
+         "description": "Свой опрос с вариантами ответа в текущем канале."},
+        {"kind": "boost", "key": "boost", "name": f"Буст опыта x{XP_BOOST_MULTIPLIER} на {XP_BOOST_HOURS} ч.",
+         "price": XP_BOOST_PRICE, "emoji": "⚡", "description": "Удвоенный опыт за текст и голос."},
+        {"kind": "nick", "key": "nick", "name": "Смена ника", "price": NICKNAME_PRICE, "emoji": "✏️",
+         "description": "Новый ник на сервере."},
+    ]
+    return items
+
+
 def build_shop_embed(user_id: int) -> disnake.Embed:
-    """Embed магазину: ціни беруться з utils/config.py з урахуванням знижки."""
+    """Embed магазину: кожен товар окремим пунктом з ціною (з урахуванням знижки)."""
     verified = is_verified(user_id)
     footer = (f"Скидка {VERIFIED_DISCOUNT_PERCENT}% применена: Steam привязан ✅" if verified
               else f"Привяжите Steam через /dota connect и получите скидку {VERIFIED_DISCOUNT_PERCENT}%")
     embed = disnake.Embed(
         title="🛒 Магазин сервера",
         description=f"Ваш баланс: **{fmt_money(get_balance(user_id))}**\n"
-                    "Выберите роль в списке ниже или нажмите кнопку нужного товара.",
+                    "Нажмите кнопку нужного товара ниже.",
         color=disnake.Color.green(),
     )
-    for item in SHOP_ROLES:
-        status = "" if item["role_id"] else " *(скоро в продаже)*"
-        term = f" · на {item['duration_days']} дн." if item.get("duration_days") else ""
+    for item in shop_items():
+        extra = ""
+        if item["kind"] == "role":
+            role = item["role"]
+            if role.get("duration_days"):
+                extra += f" · на {role['duration_days']} дн."
+            if not role["role_id"]:
+                extra += " *(скоро в продаже)*"
         embed.add_field(
-            name=f"{item['name']}{term}{status}",
-            value=f"{price_text(user_id, item['price'])}\n{item['description']}",
+            name=f"{item['emoji']} {item['name']}{extra}",
+            value=f"Цена: {price_text(user_id, item['price'])}\n{item['description']}",
             inline=False,
         )
-    embed.add_field(name="📊 Опрос",
-                    value=f"{price_text(user_id, POLL_PRICE)}\nСвой опрос с вариантами ответа в текущем канале.",
-                    inline=False)
-    embed.add_field(name=f"⚡ Буст опыта x{XP_BOOST_MULTIPLIER} на {XP_BOOST_HOURS} ч.",
-                    value=f"{price_text(user_id, XP_BOOST_PRICE)}\nУдвоенный опыт за текст и голос.",
-                    inline=False)
-    embed.add_field(name="✏️ Смена ника",
-                    value=f"{price_text(user_id, NICKNAME_PRICE)}\nНовый ник на сервере.",
-                    inline=False)
     embed.set_footer(text=footer)
     return embed

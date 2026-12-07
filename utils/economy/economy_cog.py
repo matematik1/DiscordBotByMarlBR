@@ -140,7 +140,7 @@ class EconomyCog(commands.Cog):
     @commands.slash_command(name="shop", description="Магазин: роли, опрос, буст опыта, смена ника")
     async def shop(self, inter: disnake.ApplicationCommandInteraction):
         await inter.response.send_message(
-            embed=build_shop_embed(inter.author.id), view=ShopView(), ephemeral=True
+            embed=build_shop_embed(inter.author.id), view=ShopView(inter.author.id), ephemeral=True
         )
 
     # ---------- Префіксні команди ----------
@@ -161,7 +161,7 @@ class EconomyCog(commands.Cog):
     @commands.command(name="shop", aliases=["store"])
     async def shop_prefix(self, ctx: commands.Context):
         """Магазин: !shop (меню працює лише для автора команди)"""
-        await ctx.send(embed=build_shop_embed(ctx.author.id), view=ShopView(owner_id=ctx.author.id))
+        await ctx.send(embed=build_shop_embed(ctx.author.id), view=ShopView(ctx.author.id, owner_id=ctx.author.id))
 
     @commands.command(name="baltop", aliases=["richest"])
     async def baltop_prefix(self, ctx: commands.Context):
