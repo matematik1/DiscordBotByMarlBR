@@ -139,9 +139,12 @@ def render_card(card: Card, count: int = 0) -> Image.Image:
     return _finish(img)
 
 
-def render_back(rarity: str, dim: float = 0.0) -> Image.Image:
+NEUTRAL_COLOR = (226, 178, 70)  # золото: однаковий колір до розкриття, щоб не видавати рідкість
+
+
+def render_back(rarity: str | None, dim: float = 0.0) -> Image.Image:
     """Рубашка картки в тому ж стилі: золоте коло з червоним логотипом по центру (dim затемнює для альбому)."""
-    color = RARITY_COLOR[rarity]
+    color = RARITY_COLOR[rarity] if rarity else NEUTRAL_COLOR  # rarity=None: нейтральна рубашка без підказок
     img = _frame(color)
     draw = ImageDraw.Draw(img)
     cx, cy = CARD_W // 2, CARD_H // 2
@@ -151,7 +154,8 @@ def render_back(rarity: str, dim: float = 0.0) -> Image.Image:
     logo = _logo(120)
     if logo:
         img.alpha_composite(logo, (cx - 60, cy - 60))
-    draw.text((cx, 38), RARITY_EN[rarity], font=_font(17), fill=color, anchor="mm")
+    if rarity:
+        draw.text((cx, 38), RARITY_EN[rarity], font=_font(17), fill=color, anchor="mm")
     draw.text((cx, CARD_H - 38), "DOTA CARDS", font=_font(15), fill=_mix(color, (255, 255, 255), 0.3), anchor="mm")
     if dim:
         img.alpha_composite(Image.new("RGBA", img.size, (0, 0, 0, int(255 * dim))))
@@ -279,9 +283,9 @@ def _paste_clipped(canvas: Image.Image, layer: Image.Image, x: int, y: int) -> N
         canvas.alpha_composite(part, (max(0, x), max(0, y)))
 
 
-def _card_back(rarity: str) -> Image.Image:
-    """Рубашка картки для GIF (той самий шаблон, зменшений)."""
-    return render_back(rarity).resize((_GIF_CARD_W, _GIF_CARD_H), Image.Resampling.LANCZOS)
+def _card_back() -> Image.Image:
+    """Нейтральна рубашка для GIF (однакова для всіх рідкостей, щоб не спойлерити)."""
+    return render_back(None).resize((_GIF_CARD_W, _GIF_CARD_H), Image.Resampling.LANCZOS)
 
 
 def _rounded(img: Image.Image) -> Image.Image:
@@ -300,10 +304,9 @@ def render_open_gif(cards: list[Card]) -> tuple[io.BytesIO, float]:
     from .data import rarity_rank
     n = len(cards)
     width = max(n * (_GIF_CARD_W + _GIF_GAP) + _GIF_GAP, 360)
-    best = max(cards, key=lambda c: rarity_rank(c.rarity))
-    best_color = RARITY_COLOR[best.rarity]
+    best_color = NEUTRAL_COLOR  # колір пака і спалаху однаковий, рідкість видно лише після переворота
     faces = [_rounded(render_card(c).resize((_GIF_CARD_W, _GIF_CARD_H), Image.Resampling.LANCZOS)) for c in cards]
-    backs = [_rounded(_card_back(c.rarity)) for c in cards]
+    backs = [_rounded(_card_back()) for _ in cards]
     slots = [(width - (n * _GIF_CARD_W + (n - 1) * _GIF_GAP)) // 2 + i * (_GIF_CARD_W + _GIF_GAP) for i in range(n)]
     pack_top = (_GIF_H - _PACK_H) // 2
     card_y = (_GIF_H - _GIF_CARD_H) // 2

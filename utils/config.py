@@ -56,6 +56,7 @@ CARD_SELL_PRICES = {"common": 50, "rare": 150, "epic": 400, "mythic": 1000, "leg
 # де рідкість = за найкращою карткою паку (common, rare, epic, legendary, mythic), або default.* для всіх.
 # Якщо файлу немає (або він більший за ліміт), бот малює свою GIF-анімацію Pillow.
 CARD_ANIMATION_DIR = os.path.join("assets", "pack_open")
+CARD_ANIMATION_BY_RARITY = False   # True: брати <рідкість>.gif за найкращою карткою (але анімація видасть, що випало)
 CARD_ANIMATION_MAX_MB = 8          # безпечний ліміт вкладення Discord без бусту сервера
 CARD_ANIMATION_VIDEO_SECONDS = 6   # скільки чекати після відправки mp4/webm (тривалість відео бот не визначає)
 

@@ -7,7 +7,7 @@ import disnake
 from PIL import Image, ImageSequence
 
 from utils.config import (
-    CARD_ANIMATION_DIR, CARD_ANIMATION_MAX_MB, CARD_ANIMATION_VIDEO_SECONDS, CARD_DAILY_COUNT,
+    CARD_ANIMATION_BY_RARITY, CARD_ANIMATION_DIR, CARD_ANIMATION_MAX_MB, CARD_ANIMATION_VIDEO_SECONDS, CARD_DAILY_COUNT,
     CARD_PACK_PRICE, CARD_PACK_SIZE, CARD_RARITY_WEIGHTS, CARD_SELL_PRICES,
 )
 from utils.economy.currency import fmt_money, fmt_plain
@@ -19,7 +19,7 @@ from .data import (
     ATTRIBUTE_RU, CARDS, CARDS_BY_RARITY, RARITIES, RARITY_COLOR, RARITY_EMOJI, RARITY_RU,
     Card, rarity_rank, roll_card,
 )
-from .render import album_pages, card_png, pack_png, render_album, render_open_gif
+from .render import NEUTRAL_COLOR, album_pages, card_png, pack_png, render_album, render_open_gif
 
 @dataclass
 class CardReply:
@@ -78,7 +78,7 @@ def find_custom_animation(rarity: str) -> tuple[str, float, bool] | None:
     Порядок: <рідкість>.*, потім default.*; GIF мають пріоритет над відео. Файли більші за
     CARD_ANIMATION_MAX_MB пропускаються (Discord їх не прийме).
     """
-    for name in (rarity, "default"):
+    for name in ((rarity, "default") if CARD_ANIMATION_BY_RARITY else ("default",)):
         for ext in (".gif", *_VIDEO_EXT):
             path = os.path.join(CARD_ANIMATION_DIR, name + ext)
             if not os.path.isfile(path):
@@ -103,7 +103,6 @@ async def play_open_animation(edit, reply: CardReply, view: disnake.ui.View | No
     Повертає повідомлення з останнього редагування.
     """
     best = max(reply.cards, key=lambda c: rarity_rank(c.rarity))
-    color = disnake.Color.from_rgb(*RARITY_COLOR[best.rarity])
     try:
         custom = find_custom_animation(best.rarity)
         if custom and custom[2]:
@@ -118,7 +117,7 @@ async def play_open_animation(edit, reply: CardReply, view: disnake.ui.View | No
             else:
                 source, duration = await asyncio.to_thread(render_open_gif, reply.cards)
                 filename = "open.gif"
-            intro = disnake.Embed(title="⏳ Открываем пак...", color=color)
+            intro = disnake.Embed(title="⏳ Открываем пак...", color=disnake.Color.from_rgb(*NEUTRAL_COLOR))
             intro.set_image(url="attachment://" + filename)
             await edit(content=None, embed=intro, file=disnake.File(source, filename=filename))
         await asyncio.sleep(duration + FRAME_PAUSE)
