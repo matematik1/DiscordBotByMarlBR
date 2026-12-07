@@ -26,6 +26,7 @@ _RARITY_BY_COMPLEXITY = {"Easy": "common", "Medium": "rare", "Hard": "epic"}
 # Імена файлів з арту, які не збігаються з назвою героя в HeroInfo
 _GIF_ALIASES = {"centaur": "Centaur Warrunner"}
 
+ATTRIBUTE_SHORT = {"Strength": "STR", "Agility": "AGI", "Intelligence": "INT", "Universal": "ALL"}
 ATTRIBUTE_RU = {"Strength": "Сила", "Agility": "Ловкость", "Intelligence": "Интеллект", "Universal": "Универсал"}
 
 
@@ -36,6 +37,12 @@ class Card:
     rarity: str
     attribute: str
     art_path: str  # шлях до гіф-файлу героя (беремо перший кадр)
+
+    @property
+    def power(self) -> int:
+        """Число «сили» на картці: діапазон залежить від рідкості, всередині стабільно для героя."""
+        low = 1 + rarity_rank(self.rarity) * 20
+        return low + (self.hero_id * 37) % 19
 
 
 def _norm(text: str) -> str:

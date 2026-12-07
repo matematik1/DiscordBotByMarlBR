@@ -14,7 +14,7 @@ from .data import (
     ATTRIBUTE_RU, CARDS, CARDS_BY_RARITY, RARITIES, RARITY_COLOR, RARITY_EMOJI, RARITY_RU,
     Card, rarity_rank, roll_card,
 )
-from .render import card_png, pack_png
+from .render import card_png, pack_png, render_open_gif
 
 PAGE_SIZE = 12
 
@@ -46,7 +46,7 @@ def _pack_embed(title: str, cards: list[Card], is_new: dict[int, bool], user_id:
         lines.append(f"{RARITY_EMOJI[card.rarity]} **{card.name}** · {RARITY_RU[card.rarity]} ({mark})")
         is_new[card.hero_id] = False  # повторна картка в тому ж паці вже дубль
     best = max(cards, key=lambda c: rarity_rank(c.rarity))
-    embed = disnake.Embed(title=title, description="\n".join(lines), color=disnake.Color.from_rgb(*RARITY_COLOR[best.rarity]))
+    embed = disnake.Embed(title=title, description="Вы получили:\n" + "\n".join(lines), color=disnake.Color.from_rgb(*RARITY_COLOR[best.rarity]))
     embed.set_image(url="attachment://pack.png")
     embed.set_footer(text=f"Коллекция: {len(storage.get_collection(user_id))}/{len(CARDS)} · Баланс: {fmt_plain(get_balance(user_id))}")
     return embed, lines
@@ -62,54 +62,27 @@ async def _grant(user_id: int, count: int, title: str) -> CardReply:
 
 
 # ---------- Анімація відкриття ----------
-# Discord не грає свої анімації, тому "анімація" це послідовні редагування одного повідомлення.
-# Пауза між редагуваннями ≥ 1 с, щоб не впиратися в ліміти Discord на редагування.
-FRAME_DELAY = 1.1
+# Discord не грає свої анімації, тому показуємо GIF (пак відкривається, картки перевертаються),
+# а коли він програє, редагуємо те саме повідомлення на результат з картинкою та кнопками.
+FRAME_PAUSE = 0.6   # запас після GIF, щоб він встиг доіграти на клієнті
 
 
-def _frame(title: str, text: str, color: disnake.Color) -> disnake.Embed:
-    return disnake.Embed(title=title, description=text, color=color)
+async def play_open_animation(edit, reply: CardReply, view: disnake.ui.View | None = None):
+    """Анімація через edit(**kwargs): спочатку GIF, потім результат (embed, картинка карток, кнопки).
 
-
-async def play_open_animation(edit, reply: CardReply, title: str) -> None:
-    """Анімація паку через edit(**kwargs): запечатаний пак, струс, спалах, розкриття карток по черзі.
-
-    Для легендарних і міфічних карток спалах довший, з особливим текстом.
-    Фінальне редагування додає картинку з усіма картками.
+    Повертає повідомлення з останнього редагування.
     """
-    cards, lines = reply.cards, reply.lines
-    best = max(cards, key=lambda c: rarity_rank(c.rarity))
+    best = max(reply.cards, key=lambda c: rarity_rank(c.rarity))
     color = disnake.Color.from_rgb(*RARITY_COLOR[best.rarity])
-    frames: list[disnake.Embed] = [
-        _frame(title, "📦 Запечатанный пак...", disnake.Color.dark_grey()),
-        _frame(title, "📦 〰️ Пак трясётся...", disnake.Color.dark_grey()),
-        _frame(title, "📦💫 〰️〰️ Что-то происходит!", disnake.Color.light_grey()),
-    ]
-    if best.rarity == "mythic":
-        frames += [
-            _frame(title, "🌌 Небо темнеет...", disnake.Color.dark_red()),
-            _frame(title, "🔴🔴🔴 **МИФИЧЕСКАЯ КАРТОЧКА!!!** 🔴🔴🔴", color),
-        ]
-    elif best.rarity == "legendary":
-        frames += [_frame(title, "🟡✨ **ЛЕГЕНДАРНАЯ КАРТОЧКА!** ✨🟡", color)]
-    else:
-        frames += [_frame(title, f"{RARITY_EMOJI[best.rarity]} Вспышка! Лучшая находка: **{RARITY_RU[best.rarity]}**", color)]
-
-    # Розкриваємо від простіших до найкращої (інтрига), але рядки лишаються в порядку паку
-    order = sorted(range(len(cards)), key=lambda i: rarity_rank(cards[i].rarity))
-    shown: set[int] = set()
-    for i in order:
-        shown.add(i)
-        text = "\n".join(lines[j] if j in shown else "❔ ???" for j in range(len(cards)))
-        frames.append(_frame(title, text, color))
-
     try:
-        for frame in frames:
-            await edit(embed=frame)
-            await asyncio.sleep(FRAME_DELAY)
+        gif, duration = await asyncio.to_thread(render_open_gif, reply.cards)
+        intro = disnake.Embed(title="⏳ Открываем пак...", color=color)
+        intro.set_image(url="attachment://open.gif")
+        await edit(embed=intro, file=disnake.File(gif, filename="open.gif"))
+        await asyncio.sleep(duration + FRAME_PAUSE)
     except disnake.HTTPException:
-        pass  # якщо анімація зламалась (ліміти, видалене повідомлення), просто покажемо результат
-    await edit(embed=reply.embed, file=reply.file)
+        pass  # анімація не вдалась (ліміти, видалене повідомлення): просто покажемо результат
+    return await edit(embed=reply.embed, file=reply.file, attachments=[], view=view or disnake.utils.MISSING)
 
 
 async def open_pack(member: disnake.Member) -> CardReply:
@@ -118,7 +91,7 @@ async def open_pack(member: disnake.Member) -> CardReply:
     if not try_spend_money(member.id, price, member.display_name):
         return _error(f"❌ Не хватает монет. Пак стоит {fmt_money(price)}, у вас {fmt_money(get_balance(member.id))}.")
     try:
-        return await _grant(member.id, CARD_PACK_SIZE, f"🎁 {member.display_name} открывает пак")
+        return await _grant(member.id, CARD_PACK_SIZE, "Результаты открытия пака")
     except Exception:
         # Якщо щось зламалося до видачі карток, повертаємо гроші
         add_user_money(member.id, price, member.display_name)
@@ -131,7 +104,7 @@ async def open_daily(member: disnake.Member) -> CardReply:
     if storage.get_last_daily(member.id) == today:
         return _error("⏳ Бесплатная карточка уже получена сегодня. Приходите завтра!")
     storage.set_last_daily(member.id, today)
-    return await _grant(member.id, CARD_DAILY_COUNT, f"🎁 {member.display_name}: ежедневная карточка")
+    return await _grant(member.id, CARD_DAILY_COUNT, "Результаты: ежедневная карточка")
 
 
 def build_collection_embed(member: disnake.Member, page: int = 0) -> tuple[disnake.Embed, int]:
@@ -189,20 +162,21 @@ async def show_card(member: disnake.Member, query: str) -> CardReply:
     return CardReply(embed=embed, file=disnake.File(image, filename="card.png"))
 
 
-def duplicates_value(user_id: int, rarities: set[str] | None = None) -> tuple[int, int]:
+def duplicates_value(user_id: int, rarities: set[str] | None = None, hero_ids: set[int] | None = None) -> tuple[int, int]:
     """(скільки зайвих копій, за скільки монет їх можна продати)."""
     total = coins = 0
     for hero_id, count in storage.get_collection(user_id).items():
         card = CARDS[hero_id]
-        if count > 1 and (not rarities or card.rarity in rarities):
+        if count > 1 and (not rarities or card.rarity in rarities) and (hero_ids is None or hero_id in hero_ids):
             total += count - 1
             coins += (count - 1) * CARD_SELL_PRICES[card.rarity]
     return total, coins
 
 
-def sell_all_duplicates(member: disnake.Member, rarities: set[str] | None = None) -> tuple[int, int]:
+def sell_all_duplicates(member: disnake.Member, rarities: set[str] | None = None,
+                        hero_ids: set[int] | None = None) -> tuple[int, int]:
     """Продає дублікати (лишає по одній копії). Повертає (скільки копій, скільки монет отримано)."""
-    sold = storage.sell_duplicates(member.id, rarities)
+    sold = storage.sell_duplicates(member.id, rarities, hero_ids)
     copies = sum(sold.values())
     coins = sum(n * CARD_SELL_PRICES[CARDS[h].rarity] for h, n in sold.items())
     if coins:

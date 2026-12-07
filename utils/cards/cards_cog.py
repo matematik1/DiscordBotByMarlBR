@@ -8,7 +8,7 @@ from utils.event.dle.game import find_hero
 from .helpers import (
     CardReply, build_collection_embed, build_info_embed, open_daily, open_pack, play_open_animation, show_card,
 )
-from .views import CollectionView, SellView, sell_prompt
+from .views import CollectionView, ResultView, SellView, sell_prompt
 
 RARITY_CHOICES = {RARITY_RU[r]: r for r in RARITIES}
 
@@ -26,8 +26,9 @@ async def _show_slash(inter: disnake.ApplicationCommandInteraction, reply: CardR
     """Слеш-відповідь: помилка текстом або анімація відкриття (редагування відкладеної відповіді)."""
     if reply.text:
         await inter.edit_original_response(content=reply.text)
-    else:
-        await play_open_animation(lambda **kw: inter.edit_original_response(**kw), reply, reply.embed.title)
+        return
+    view = ResultView(inter.author.id, inter.author, {c.hero_id for c in reply.cards})
+    view.message = await play_open_animation(lambda **kw: inter.edit_original_response(**kw), reply, view)
 
 
 async def _show_prefix(ctx: commands.Context, reply: CardReply) -> None:
@@ -35,9 +36,9 @@ async def _show_prefix(ctx: commands.Context, reply: CardReply) -> None:
     if reply.text:
         await ctx.send(reply.text)
         return
-    message = await ctx.send(embed=disnake.Embed(title=reply.embed.title, description="📦 Запечатанный пак...",
-                                                 color=disnake.Color.dark_grey()))
-    await play_open_animation(lambda **kw: message.edit(**kw), reply, reply.embed.title)
+    message = await ctx.send(embed=disnake.Embed(title="⏳ Открываем пак...", color=disnake.Color.dark_grey()))
+    view = ResultView(ctx.author.id, ctx.author, {c.hero_id for c in reply.cards})
+    view.message = await play_open_animation(lambda **kw: message.edit(**kw), reply, view)
 
 
 async def _collection(target, member: disnake.Member, viewer_id: int, slash: bool) -> None:

@@ -55,15 +55,19 @@ def add_cards(user_id: int, hero_ids: list[int]) -> dict[int, bool]:
     return is_new
 
 
-def sell_duplicates(user_id: int, rarities: set[str] | None = None) -> dict[int, int]:
-    """Прибирає зайві копії (лишає по одній). Повертає {hero_id: скільки продано}."""
+def sell_duplicates(user_id: int, rarities: set[str] | None = None, hero_ids: set[int] | None = None) -> dict[int, int]:
+    """Прибирає зайві копії (лишає по одній); можна обмежити рідкостями та/або списком героїв.
+
+    Повертає {hero_id: скільки продано}.
+    """
     data = _load()
     cards = data.get(str(user_id), {}).get("cards", {})
     sold: dict[int, int] = {}
     for key, count in cards.items():
         hero_id = int(key)
         card = CARDS.get(hero_id)
-        if card is None or count <= 1 or (rarities and card.rarity not in rarities):
+        if card is None or count <= 1 or (rarities and card.rarity not in rarities) \
+                or (hero_ids is not None and hero_id not in hero_ids):
             continue
         sold[hero_id] = count - 1
         cards[key] = 1
