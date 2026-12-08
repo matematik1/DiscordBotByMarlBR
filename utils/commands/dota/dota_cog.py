@@ -1,5 +1,6 @@
 import disnake
 from disnake.ext import commands
+from utils.help import build_section_embed
 
 from .subcom.profile_cmd import handle_profile
 from .subcom.connect_cmd import handle_connect
@@ -13,24 +14,7 @@ class DotaCog(commands.Cog):
 
     @commands.group(name="dota", aliases=["d"], invoke_without_command=True)
     async def dota(self, ctx: commands.Context):
-        # Оформлене меню допомоги в стилі інших команд
-        embed = disnake.Embed(
-            title="🎮 Dota 2 Utilities",
-            description=(
-                "Manage your Dota 2 profile, stats, and mini-games:\n\n"
-                "• `!d connect <AccountID>` — Link your Steam account\n"
-                "• `!d profile [AccountID]` — View OpenDota stats and recent matches\n"
-                "• `!d roll [min] [max]` — Roll animated dice\n"
-                "• `!d random` — Generate random hero & inventory build\n"
-                 "• `!d hero` — Generate random hero"
-            ),
-            color=disnake.Color.blue()
-        )
-        embed.set_footer(
-            text=f"Requested by {ctx.author.display_name}",
-            icon_url=ctx.author.display_avatar.url
-        )
-        await ctx.send(embed=embed)
+        await ctx.send(embed=build_section_embed("dota", ctx.author))
 
     @dota.command(name="profile", description="View OpenDota stats and recent matches", aliases=["p"])
     async def profile(self, ctx: commands.Context, steam_id: int = None):

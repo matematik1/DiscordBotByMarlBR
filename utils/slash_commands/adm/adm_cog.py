@@ -16,68 +16,68 @@ class AdmSlashCog(commands.Cog):
     # Базовая слеш-команда: доступна ТОЛЬКО администраторам сервера
     @commands.slash_command(
         name="adm",
-        description="Administrative management tools",
+        description="Админ-панель (только для администраторов)",
         default_member_permissions=disnake.Permissions(administrator=True)
     )
     async def adm(self, inter: disnake.ApplicationCommandInteraction):
         pass
 
     # 1. /adm give_exp <user> <amount>
-    @adm.sub_command(name="give_exp", description="Add experience points to a member")
+    @adm.sub_command(name="give_exp", description="Выдать или забрать XP")
     async def give_exp(
         self,
         inter: disnake.ApplicationCommandInteraction,
-        user: disnake.Member = commands.Param(description="Target server member"),
-        amount: int = commands.Param(description="Amount of XP to grant")
+        user: disnake.Member = commands.Param(description="Участник сервера"),
+        amount: int = commands.Param(description="Сколько XP")
     ):
         await handle_give_exp(inter, user, amount)
 
     # 2. /adm set_lvl <user> <level>
-    @adm.sub_command(name="set_lvl", description="Set exact level for a member")
+    @adm.sub_command(name="set_lvl", description="Установить точный уровень")
     async def set_lvl(
         self,
         inter: disnake.ApplicationCommandInteraction,
-        user: disnake.Member = commands.Param(description="Target server member"),
-        level: int = commands.Param(description="New level value")
+        user: disnake.Member = commands.Param(description="Участник сервера"),
+        level: int = commands.Param(description="Новый уровень")
     ):
         await handle_set_lvl(inter, user, level)
 
     # 3. /adm sync_roles
-    @adm.sub_command(name="sync_roles", description="Bulk sync Dota 2 rank roles for all linked members")
+    @adm.sub_command(name="sync_roles", description="Обновить роли рангов Dota у всех привязанных")
     async def sync_roles(self, inter: disnake.ApplicationCommandInteraction):
         await handle_sync_roles(inter)
 
     # 4. /adm restart
-    @adm.sub_command(name="restart", description="Safely restart the bot process")
+    @adm.sub_command(name="restart", description="Безопасно перезапустить бота")
     async def restart(self, inter: disnake.ApplicationCommandInteraction):
         await handle_restart(inter, self.bot)
 
     # 5. /adm close
-    @adm.sub_command(name="close", description="Shut down the bot completely")
+    @adm.sub_command(name="close", description="Полностью выключить бота")
     async def close(self, inter: disnake.ApplicationCommandInteraction):
         await handle_close(inter, self.bot)
 
     # 6. /adm sound
-    @adm.sub_command(name="sound", description="Open administrative sound mixer (volume, repeat, default save)")
+    @adm.sub_command(name="sound", description="Админский микшер: громкость, повтор, сохранение")
     async def adm_sound(self, inter: disnake.ApplicationCommandInteraction):
         await handle_admin_mixer(inter, self.bot)
 
-    @adm.sub_command(name="clear", description="Clear recent messages in the channel")
+    @adm.sub_command(name="clear", description="Удалить последние сообщения в канале")
     async def clear(
         self, 
         inter: disnake.ApplicationCommandInteraction,
-        amount: int = commands.Param(default=10, description="Number of messages to delete (max 150)")
+        amount: int = commands.Param(default=10, description="Сколько сообщений удалить (максимум 150)")
     ):
         await handle_clear(inter, amount)
 
     # 8. /adm update [channel_id] — анонс оновлення бота (текст вводиться у модальному вікні)
-    @adm.sub_command(name="update", description="Post a bot update announcement (changelog) to a channel")
+    @adm.sub_command(name="update", description="Опубликовать анонс обновления бота")
     async def update(
         self,
         inter: disnake.ApplicationCommandInteraction,
         channel_id: str = commands.Param(
             default=str(UPDATES_CHANNEL_ID),
-            description="Target channel ID (default: updates channel from config)"
+            description="ID канала (по умолчанию канал обновлений)"
         )
     ):
         await handle_update(inter, self.bot, channel_id)

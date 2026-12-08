@@ -1,5 +1,6 @@
 import disnake
 from disnake.ext import commands
+from utils.help import build_section_embed
 
 from .subcom.user_sound_cmd import handle_sound_menu, handle_play_named
 from .subcom.stop_cmd import handle_stop_sound
@@ -20,18 +21,7 @@ class SoundCog(commands.Cog):
         action_l = action.casefold()
 
         if action_l in ("help", "h"):
-            embed = disnake.Embed(
-                title="🔊 Soundboard Help",
-                description=(
-                    "`!sound` — open mixer\n"
-                    "`!sound <name>` — play directly\n"
-                    "`!sound play <name>` — play directly\n"
-                    "`!sound stop` — stop playback\n"
-                    "`!sound help` — show this help"
-                ),
-                color=disnake.Color.teal(),
-            )
-            await ctx.send(embed=embed)
+            await ctx.send(embed=build_section_embed("sound", ctx.author))
             return
 
         if action_l in ("stop", "leave", "dc"):

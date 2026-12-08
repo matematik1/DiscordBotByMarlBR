@@ -9,17 +9,17 @@ class PlaySlashCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @commands.slash_command(name="play", description="Party Finder and Lobby Controls")
+    @commands.slash_command(name="play", description="Поиск пати: лобби и голосовые комнаты")
     async def play(self, inter: disnake.ApplicationCommandInteraction):
         pass
 
-    @play.sub_command(name="create", description="Create a custom gaming lobby")
+    @play.sub_command(name="create", description="Создать лобби со своими параметрами")
     async def create(
         self, 
         inter: disnake.ApplicationCommandInteraction,
         game: str = commands.Param(
             choices=["Dota 2", "CS2", "Minecraft"], 
-            description="Select the game"
+            description="Игра"
         ),
         mode: str = commands.Param(
             default="All Pick", 
@@ -28,12 +28,12 @@ class PlaySlashCog(commands.Cog):
                 "Premier (CS2)", "Competitive (CS2)", "Wingman (CS2)", 
                 "Survival (MC)", "Mini-games (MC)", "Any / Other"
             ],
-            description="Game mode"
+            description="Режим игры"
         ),
         slots: int = commands.Param(
             default=5, 
             choices=[2, 3, 4, 5, 10], 
-            description="Number of players"
+            description="Количество игроков"
         ),
         mmr: str = commands.Param(
             default="Any", 
@@ -44,7 +44,7 @@ class PlaySlashCog(commands.Cog):
                 "Silver / Gold (CS2)", "MG / Global (CS2)", 
                 "Faceit 1-5", "Faceit 6-10"
             ],
-            description="Required MMR/Rank"
+            description="Нужный ранг"
         ),
         pos: str = commands.Param(
             default="Any", 
@@ -54,16 +54,16 @@ class PlaySlashCog(commands.Cog):
                 "Pos 4 (Soft Supp)", "Pos 5 (Hard Supp)", 
                 "Sniper / AWP (CS2)", "IGL / Captain"
             ],
-            description="Required Position/Role"
+            description="Нужная позиция или роль"
         )
     ):
         await handle_create_party(inter, game, mode, slots, mmr, pos)
 
-    @play.sub_command(name="quick", description="Instantly create a 5-player Dota 2 All Pick lobby")
+    @play.sub_command(name="quick", description="Быстрое лобби Dota 2 All Pick на 5 игроков")
     async def quick(self, inter: disnake.ApplicationCommandInteraction):
         await handle_create_party(inter, "Dota 2", "All Pick", 5, "Any", "Any")
 
-    @play.sub_command(name="close", description="Delete your current party voice channel")
+    @play.sub_command(name="close", description="Удалить свою голосовую комнату пати")
     async def close(self, inter: disnake.ApplicationCommandInteraction):
         await handle_close_room(inter)
 
