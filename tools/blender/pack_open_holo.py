@@ -126,7 +126,7 @@ def make_card_texture(rar, W=512, H=650):
     border, line = outer - mid, mid - inner
     gold = np.array(srgb((250, 235, 170)), np.float32)
     if is_premium():   # золота зовнішня рамка, рідкість лишається у внутрішній лінії та банері
-        outer_gold = np.array(srgb((236, 184, 60)), np.float32)
+        outer_gold = np.array(srgb((10, 8, 14)), np.float32)   # чорна обводка картки (як чорний пак)
         for c in range(3):
             base[..., c] = base[..., c] * (1 - border) + outer_gold[c] * border
         col_line = col
@@ -214,7 +214,9 @@ def make_pack_texture(rar, W=770, H=1224):
 def hue_band(x, hue):
     """Веселка в межах діапазону відтінків рідкості (трикутна хвиля, щоб кольори зациклювались)."""
     if is_premium() and not is_holo():
-        hue = GOLD_HUE
+        # звичайний преміум: ефекти одного кольору рідкості (не золото)
+        h0 = colorsys.rgb_to_hsv(*[c / 255 for c in po._CUR["color"]])[0]
+        hue = (h0 - 0.015, h0 + 0.015, 0.85)
     a, b, sat = hue
     tri = np.abs(((x % 1.0) * 2) - 1)
     if abs(b - a) >= 1.0:
