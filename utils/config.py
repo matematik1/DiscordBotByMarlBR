@@ -93,6 +93,11 @@ CARD_BULK_MAX_QTY = 500
 CARD_ANIMATION_DIR = os.path.join("assets", "pack_open")
 CARD_ANIMATION_BY_RARITY = True    # True: <рідкість>.gif за найкращою карткою; False: завжди default.gif (щоб анімація не видавала рідкість)
 CARD_ANIMATION_EMBED_COLOR = (220, 38, 38)   # колір смужки embed на етапі GIF, однаковий для всіх паків (червоний)
+# Другий етап: голографічна картка за найкращою рідкістю паку (assets/pack_open_holo/<рідкість>.gif, рендер tools/holo).
+# Показується після GIF відкриття паку. Рідкість у кольорі смужки embed не видається (та сама червона).
+CARD_HOLO_ENABLED = True
+CARD_HOLO_DIR = os.path.join("assets", "pack_open_holo")
+CARD_HOLO_SECONDS = 4.0            # скільки показувати голограму (GIF зациклений, ~2 с на цикл)
 CARD_ANIMATION_MAX_MB = 8          # безпечний ліміт вкладення Discord без бусту сервера
 CARD_ANIMATION_VIDEO_SECONDS = 6   # скільки чекати після відправки mp4/webm (тривалість відео бот не визначає)
 
