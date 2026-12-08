@@ -187,7 +187,7 @@ def make_pack_texture(rar, W=770, H=1224):
         dark = np.array(srgb((16, 12, 22)), np.float32) * (0.7 + 0.6 * (yy / H))[..., None]
         dark = dark + lat * np.array(srgb((150, 110, 30)), np.float32) * 0.5
         arr[..., :3] = arr[..., :3] * (1 - red) + dark * red
-    if is_holo():
+    if is_holo() and is_premium():
         foil, sp = holo_foil(W, H, 11, 0.5 if not is_premium() else 0.07)
         lum = arr[..., :3].mean(-1, keepdims=True)
         arr[..., :3] = arr[..., :3] * (0.85 if not is_premium() else 1.0) + foil * (0.6 + lum)
@@ -204,6 +204,8 @@ def make_pack_texture(rar, W=770, H=1224):
         for cx, cy2 in ((W // 2 - 250, int(H * 0.30)), (W // 2 + 250, int(H * 0.30))):
             d.polygon([(cx, cy2 - 40), (cx + 28, cy2), (cx, cy2 + 40), (cx - 28, cy2)], fill=(150, 235, 255, 255), outline=(255, 255, 255, 255))
     paste(arr, pil_arr(img), 0, 0)
+    if is_premium():   # логотип по центру (як у звичайного паку), поверх перефарбування
+        paste(arr, make_logo(400), W // 2 - 200, int(H * 0.52) - 200)
     arr[..., 3] = 1
     po.bpy.data.images.remove(orig)
     return new_image("PackFace", arr)
