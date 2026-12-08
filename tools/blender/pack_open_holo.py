@@ -43,6 +43,20 @@ HOLO = {
 }
 po.RARITIES.update(HOLO)
 
+# Варіант рендеру: holo | premium | premium_holo (задається --variant)
+VARIANT = "holo"
+OUT_DIRS = {"holo": "pack_open_holo", "premium": "pack_open_premium", "premium_holo": "pack_open_premium_holo"}
+GOLD_HUE = (0.09, 0.15, 0.7)
+
+
+def is_premium():
+    return VARIANT.startswith("premium")
+
+
+def is_holo():
+    return VARIANT.endswith("holo")
+
+
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 
 
@@ -98,17 +112,28 @@ def make_card_texture(rar, W=512, H=650):
     base[..., :3] = np.array(srgb((14, 18, 36)), np.float32) * (0.6 + 0.8 * t)
     r = np.hypot((xx - W / 2) / W, (yy - H * 0.52) / H)
     base[..., :3] += (np.exp(-(r * 3.2) ** 2)[..., None]) * col * 0.5
-    foil, sp = holo_foil(W, H, 3, 0.42)
-    base[..., :3] += foil
-    base[..., :3] += sp[..., None] * 0.9
+    if is_holo():
+        foil, sp = holo_foil(W, H, 3, 0.42)
+        base[..., :3] += foil
+        base[..., :3] += sp[..., None] * 0.9
+    if is_premium():   # преміум: чорно-золота основа з ромбовою сіткою
+        lat = (np.abs(((xx + yy) % 46) - 23) < 1.3) | (np.abs(((xx - yy) % 46) - 23) < 1.3)
+        base[..., :3] = base[..., :3] * 0.55 + lat[..., None] * np.array(srgb((120, 90, 25)), np.float32) * 0.5
     base[..., 3] = 1
     # товста подвійна рамка кольору рідкості
     outer, mid = rounded_mask(W, H, 34), rounded_mask(W, H, 26, 20)
     inner = rounded_mask(W, H, 20, 28)
     border, line = outer - mid, mid - inner
     gold = np.array(srgb((250, 235, 170)), np.float32)
-    for c in range(3):
-        base[..., c] = base[..., c] * (1 - border) + col[c] * border
+    if is_premium():   # золота зовнішня рамка, рідкість лишається у внутрішній лінії та банері
+        outer_gold = np.array(srgb((236, 184, 60)), np.float32)
+        for c in range(3):
+            base[..., c] = base[..., c] * (1 - border) + outer_gold[c] * border
+        col_line = col
+        gold = col_line * 0.6 + 0.4
+    else:
+        for c in range(3):
+            base[..., c] = base[..., c] * (1 - border) + col[c] * border
         base[..., c] = base[..., c] * (1 - line * 0.95) + gold[c] * line * 0.95
     # медальйон з логотипом
     D = 300
@@ -134,10 +159,14 @@ def make_card_texture(rar, W=512, H=650):
     for i in range(n):
         cx = W / 2 + (i - (n - 1) / 2) * 62
         d.polygon(star_poly(cx, H - 150, 27), fill=(255, 225, 90, 255), outline=(120, 70, 0, 255))
-    d.rounded_rectangle((W / 2 - 62, H - 112, W / 2 + 62, H - 66), 12, fill=(255, 255, 255, 235))
-    f2 = font(34)
-    tw = d.textlength("HOLO", font=f2)
-    d.text((W / 2 - tw / 2, H - 109), "HOLO", font=f2, fill=(90, 30, 160, 255))
+    if is_holo():
+        d.rounded_rectangle((W / 2 - 62, H - 112, W / 2 + 62, H - 66), 12, fill=(255, 255, 255, 235))
+        f2 = font(34)
+        tw = d.textlength("HOLO", font=f2)
+        d.text((W / 2 - tw / 2, H - 109), "HOLO", font=f2, fill=(90, 30, 160, 255))
+    if is_premium():   # ромби-«діаманти» по кутах
+        for cx, cy2 in ((70, 160), (W - 70, 160), (70, H - 70), (W - 70, H - 70)):
+            d.polygon([(cx, cy2 - 22), (cx + 16, cy2), (cx, cy2 + 22), (cx - 16, cy2)], fill=(150, 235, 255, 255), outline=(255, 255, 255, 255))
     ov = pil_arr(img)
     paste(base, ov, 0, 0)
     return new_image("CardFace", base)
@@ -145,24 +174,35 @@ def make_card_texture(rar, W=512, H=650):
 
 def make_pack_texture(rar, W=770, H=1224):
     """Голо-пак: оригінальний пак + веселкова фольга + табличка рідкості (без монет не обходимося, лишаємо оригінал)."""
-    orig = po._orig_pack_texture(rar, W, H)
+    neutral = dict(rar, color=(235, 190, 80))   # пак не видає рідкість кольором
+    orig = po._orig_pack_texture(neutral, W, H)
     arr = np.empty(W * H * 4, np.float32)
     orig.pixels.foreach_get(arr)
     arr = arr.reshape(H, W, 4)
-    foil, sp = holo_foil(W, H, 11, 0.5)
-    lum = arr[..., :3].mean(-1, keepdims=True)
-    arr[..., :3] = arr[..., :3] * (0.65 + 0.2) + foil * (0.6 + lum)
-    arr[..., :3] += sp[..., None]
+    if is_premium():
+        # перефарбувати червону фольгу в чорно-золоту: «червоність» -> темна основа з ромбовою сіткою
+        xx, yy = grid(W, H)
+        red = np.clip((arr[..., 0] - np.maximum(arr[..., 1], arr[..., 2])) * 3.0, 0, 1)[..., None]
+        lat = ((np.abs(((xx + yy) % 60) - 30) < 1.6) | (np.abs(((xx - yy) % 60) - 30) < 1.6))[..., None]
+        dark = np.array(srgb((16, 12, 22)), np.float32) * (0.7 + 0.6 * (yy / H))[..., None]
+        dark = dark + lat * np.array(srgb((150, 110, 30)), np.float32) * 0.5
+        arr[..., :3] = arr[..., :3] * (1 - red) + dark * red
+    if is_holo():
+        foil, sp = holo_foil(W, H, 11, 0.5 if not is_premium() else 0.07)
+        lum = arr[..., :3].mean(-1, keepdims=True)
+        arr[..., :3] = arr[..., :3] * (0.85 if not is_premium() else 1.0) + foil * (0.6 + lum)
+        arr[..., :3] += sp[..., None]
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    c8 = tuple(int(v) for v in rar["color"])
-    # табличка рідкості над емблемою (зображення PIL зверху вниз, тому y рахуємо від верху)
-    y0 = int(H * 0.18)
-    d.rounded_rectangle((120, y0, W - 120, y0 + 96), 24, fill=(*[int(v * 0.5) for v in c8], 240), outline=(255, 235, 150, 255), width=6)
-    f = font(66)
-    tx = rar["label"] + " HOLO"
-    tw = d.textlength(tx, font=f)
-    d.text(((W - tw) / 2, y0 + 8), tx, font=f, fill=(255, 255, 255, 255), stroke_width=3, stroke_fill=(0, 0, 0, 220))
+    if is_premium():
+        # напис PREMIUM і діамант (рідкість НЕ показуємо: вона відкривається лише на картках)
+        y0 = int(H * 0.17)
+        d.rounded_rectangle((110, y0, W - 110, y0 + 100), 26, fill=(14, 10, 22, 245), outline=(240, 190, 70, 255), width=7)
+        f = font(64)
+        tw = d.textlength("PREMIUM", font=f)
+        d.text(((W - tw) / 2, y0 + 12), "PREMIUM", font=f, fill=(250, 215, 110, 255), stroke_width=2, stroke_fill=(60, 35, 0, 255))
+        for cx, cy2 in ((W // 2 - 250, int(H * 0.30)), (W // 2 + 250, int(H * 0.30))):
+            d.polygon([(cx, cy2 - 40), (cx + 28, cy2), (cx, cy2 + 40), (cx - 28, cy2)], fill=(150, 235, 255, 255), outline=(255, 255, 255, 255))
     paste(arr, pil_arr(img), 0, 0)
     arr[..., 3] = 1
     po.bpy.data.images.remove(orig)
@@ -171,6 +211,8 @@ def make_pack_texture(rar, W=770, H=1224):
 
 def hue_band(x, hue):
     """Веселка в межах діапазону відтінків рідкості (трикутна хвиля, щоб кольори зациклювались)."""
+    if is_premium() and not is_holo():
+        hue = GOLD_HUE
     a, b, sat = hue
     tri = np.abs(((x % 1.0) * 2) - 1)
     if abs(b - a) >= 1.0:
@@ -233,10 +275,19 @@ def rainbow_sprite_mat(name, image):
 def mat_sprite_rainbow(name, image, color, additive_white=0.0):
     """Підміна mat_sprite: веселковий спрайт з RGB-зображення (колір рідкості лишається у ядрі спалаху)."""
     base = po._orig_mat_sprite(name, image, color, additive_white)
-    if name in ("Rays", "Aura"):
+    if name in ("Rays", "Aura") and (is_holo() or is_premium()):
         kind = "rays" if name == "Rays" else "glow"
         return rainbow_sprite_mat(name, make_rainbow_sprite(kind, n=po._CUR["rays_n"]))
     return base
+
+
+def mat_textured_wrap(name, image, emit_col, **kw):
+    """Пак світиться нейтральним золотом (не кольором рідкості), преміум-пак темніший."""
+    if name == "PackFoil":
+        emit_col = (235, 190, 80)
+        if is_premium():
+            kw["emit_scale"] = 0.45
+    return mat_card_holo(name, image, emit_col, **kw) if is_holo() else po._orig_mat_textured(name, image, emit_col, **kw)
 
 
 def mat_card_holo(name, image, emit_col, **kw):
@@ -330,19 +381,29 @@ def main():
     po.make_pack_texture = make_pack_texture
     po.make_card_texture = make_card_texture
     po.mat_sprite = mat_sprite_rainbow
-    po.mat_textured = mat_card_holo
+    po.mat_textured = mat_textured_wrap
+    global VARIANT
+    if "--variant" in sys.argv:
+        VARIANT = sys.argv[sys.argv.index("--variant") + 1]
+        sys.argv = [a for i, a in enumerate(sys.argv) if not (a == "--variant" or (i and sys.argv[i - 1] == "--variant"))]
+    VARIANT = os.environ.get("HOLO_VARIANT", VARIANT)
+    po.mat_textured = mat_textured_wrap
+    if is_premium():
+        po.FRAMES, po.T_TEAR, po.T_END_SHAKE = 60, 28, 28
     o = po.parse_args()
-    o["out"] = o["out"] if "--out" in sys.argv else os.path.join(po.HERE, "..", "..", "assets", "pack_open_holo")
-    names = list(HOLO) if o["rarity"] == "all" else o["rarity"].split(",")
+    o["out"] = o["out"] if "--out" in sys.argv else os.path.join(po.HERE, "..", "..", "assets", OUT_DIRS[VARIANT])
+    names = ([r for r in HOLO if not (is_premium() and r == "common")] if o["rarity"] == "all" else o["rarity"].split(","))
     for name in names:
-        rar = po.RARITIES[name]
+        rar = dict(po.RARITIES[name])
+        if is_premium():
+            rar.update(coins=int(rar['coins'] * 1.5), rings=rar['rings'] + 1, sparks=rar['sparks'] + 12, k=rar['k'] * 1.1)
         po._CUR = rar
         print(f"=== holo {name} ===")
         S = po.build_scene(name, rar, o["work"])
         # довша/сильніша тряска залежно від рідкості
         po.animate(S, rar)
         extras(S, rar, name)
-        fdir = os.path.join(o["work"], "holo_" + name)
+        fdir = os.path.join(o["work"], VARIANT + "_" + name)
         if o["blend"]:
             bpy.ops.wm.save_as_mainfile(filepath=o["blend"])
         if o["frame"]:
@@ -360,7 +421,7 @@ def main():
                 if all(os.path.exists(os.path.join(fdir, f"f_{i:04d}.png")) for i in range(a, b + 1)):
                     break
                 subprocess.run([sys.executable, os.path.abspath(__file__), "--rarity", name, "--work", o["work"],
-                                "--chunk", f"{a},{b}", "--out", o["out"]] + (["--fast"] if o["fast"] else []))
+                                "--chunk", f"{a},{b}", "--out", o["out"], "--variant", VARIANT] + (["--fast"] if o["fast"] else []))
         os.makedirs(o["out"], exist_ok=True)
         po.make_gif(fdir, os.path.join(o["out"], f"{name}.gif"))
 

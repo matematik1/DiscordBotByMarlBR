@@ -97,6 +97,10 @@ CARD_ANIMATION_EMBED_COLOR = (220, 38, 38)   # колір смужки embed н�
 # (рідкість найкращої голо-картки). Рендер: tools/blender/pack_open_holo.py. Інакше звичайні CARD_ANIMATION_DIR.
 CARD_HOLO_ENABLED = True
 CARD_HOLO_DIR = os.path.join("assets", "pack_open_holo")
+# Преміум-пак має власні анімації: звичайні (CARD_PREMIUM_DIR) і з голо-карткою (CARD_PREMIUM_HOLO_DIR), за рідкістю.
+# Порядок пошуку: преміум+голо -> преміум -> голо -> звичайна. Напис рідкості на паку не показується (відкривається лише на картках).
+CARD_PREMIUM_DIR = os.path.join("assets", "pack_open_premium")
+CARD_PREMIUM_HOLO_DIR = os.path.join("assets", "pack_open_premium_holo")
 CARD_ANIMATION_MAX_MB = 8          # безпечний ліміт вкладення Discord без бусту сервера
 CARD_ANIMATION_VIDEO_SECONDS = 6   # скільки чекати після відправки mp4/webm (тривалість відео бот не визначає)
 
