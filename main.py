@@ -102,7 +102,9 @@ async def help_command(ctx: commands.Context):
             "• `!baltop` — самые богатые участники\n"
             "• `!shop` или `/shop` — магазин: роли, опрос, буст опыта, смена ника\n"
             "• `!pay @user <сумма>` или `/pay` — перевести монеты\n"
-            "• `!dle` или `/dle` — угадай героя дня и получи монеты"
+            "• `!dle` или `/dle` — угадай героя дня и получи монеты\n"
+            "• `!cards` или `/cards` — карточки героев: `open` (пак), `daily` (бесплатно раз в сутки), `auction` (аукцион), "
+            "`list`/`collection`, `view`, `sell` (продать дубликаты)"
         ),
         inline=False
     )
@@ -162,6 +164,7 @@ EXTENSIONS = [
     "utils.event.event_cog",
     "utils.slash_commands.slash_commands_cog",
     "utils.economy.economy_cog",
+    "utils.cards.cards_cog",
     "utils.webhook.webhook_cog",
     "utils.event.voice_activity.voice_activity_msg.voice_msg_cog"
 ]

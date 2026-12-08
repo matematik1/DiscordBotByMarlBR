@@ -47,6 +47,65 @@ DLE_PENALTY_XP = 15
 DLE_MIN_COINS = 100
 DLE_MIN_XP = 100
 
+# Картки героїв Dota: паки, шанси рідкості та ціни продажу дублікатів.
+# Рідкості: common, rare, epic, mythic, legendary (порядок важливий: від найнижчої до найвищої).
+CARD_PACK_PRICE = 500         # ціна паку (до знижки для верифікованих)
+CARD_PACK_SIZE = 3            # скільки карток у паці
+CARD_DAILY_COUNT = 1          # скільки карток дає безкоштовний щоденний пак
+CARD_RARITY_WEIGHTS = {"common": 65.49, "rare": 25, "epic": 8, "mythic": 1.5, "legendary": 0.01}   # шанси, %
+CARD_SELL_PRICES = {"common": 50, "rare": 150, "epic": 400, "mythic": 1000, "legendary": 10000}  # ціна за один дублікат
+
+# ---- Картки: гарант, стрік, бонуси, foil, обмін, крафт, події, паки, рейтинг ----
+# Гарант (pity): через скільки карток без рідкості (або вищої) вона випаде гарантовано; 0 = вимкнено
+CARD_PITY = {"epic": 20, "mythic": 100, "legendary": 0}
+# Стрік щоденних карток (цикл 30 днів): день -> нагорода ("coins", сума) | ("cards", кількість) | ("premium", кількість паків)
+CARD_STREAK_REWARDS = {3: ("coins", 200), 7: ("cards", 1), 14: ("coins", 1000), 30: ("premium", 1)}
+# Одноразові бонуси за колекцію: відсоток зібраних карток -> монети; повний набір рідкості -> монети
+CARD_COLLECTION_MILESTONES = {25: 1000, 50: 3000, 75: 8000, 100: 25000}
+CARD_SET_REWARDS = {"common": 1500, "rare": 3000, "epic": 6000, "mythic": 15000, "legendary": 50000}
+CARD_COMPLETE_ROLE_ID = 0     # роль-титул за 100% колекції (0 = не видавати)
+CARD_FOIL_CHANCE = 10         # шанс foil-версії на кожну картку, %
+CARD_FOIL_FEATURED_CHANCE = 5   # шанс foil у «героя тижня»
+CARD_FOIL_CRAFT_CHANCE = 10     # шанс foil при крафті із зайвих копій різних карток
+CARD_FOIL_CRAFT_SAME_CHANCE = 40  # шанс foil при крафті з копій однієї картки
+# Ціна продажу foil = ціна рідкості × множник (epic і вище / нижче); foil можна продати навіть без дубліката
+CARD_FOIL_SELL_MULT_HIGH = 1.5
+CARD_FOIL_SELL_MULT_LOW = 2.0
+CARD_FOIL_SELL_HIGH_FROM = "epic"
+CARD_TRADE_TIMEOUT = 300      # скільки секунд діє пропозиція обміну
+CARD_CRAFT_COST = {"common": 5, "rare": 5, "epic": 5}   # скільки зайвих копій потрібно для картки наступної рідкості
+CARD_FEATURED_CHANCE = 3      # шанс «героя тижня» в кожному слоті паку, %
+# Події: дати "ММ-ДД" (діапазон може переходити через Новий рік); daily_packs = звичайні паки в інвентар за щоденну нагороду
+CARD_EVENTS = [{"name": "Новый год", "start": "12-20", "end": "01-10", "daily_packs": 4}]   # daily_packs: паки в інвентар щодня
+CARD_PREMIUM_PRICE = 1500
+CARD_PREMIUM_MIN_RARITY = "rare"   # у преміум-паку не випадає нижче
+CARD_PREMIUM_EPIC_MULT = 3         # у скільки разів вищі шанси epic і вище в преміум-паку
+CARD_RANK_DAILY_MIN_TIER = 5       # ранг (ключ DOTA_RANK_ID) і вище отримує +1 щоденну картку
+CARD_RANK_DAILY_BONUS = 1
+# Очки рейтингу за унікальну картку (кратні 4, щоб +25% за foil були цілими)
+CARD_SCORE = {"common": 4, "rare": 12, "epic": 32, "mythic": 80, "legendary": 400}
+CARD_FOIL_SCORE_BONUS = 25   # foil дає +25% очок рідкості
+# Паки в інвентарі (магазин): знижка 1% за кожні CARD_BULK_STEP паків у покупці, максимум CARD_BULK_MAX_DISCOUNT%
+CARD_BULK_STEP = 20
+CARD_BULK_MAX_DISCOUNT = 15
+CARD_BULK_MAX_QTY = 500
+
+# Готова анімація відкриття паку (зроблена в зовнішній програмі). Файли: <CARD_ANIMATION_DIR>/<рідкість>.gif|mp4|webm|mov,
+# де рідкість = за найкращою карткою паку (common, rare, epic, legendary, mythic), або default.* для всіх.
+# Якщо файлу немає (або він більший за ліміт), бот малює свою GIF-анімацію Pillow.
+CARD_ANIMATION_DIR = os.path.join("assets", "pack_open")
+CARD_ANIMATION_BY_RARITY = True    # True: <рідкість>.gif за найкращою карткою; False: завжди default.gif (щоб анімація не видавала рідкість)
+CARD_ANIMATION_EMBED_COLOR = (220, 38, 38)   # колір смужки embed на етапі GIF, однаковий для всіх паків (червоний)
+CARD_ANIMATION_MAX_MB = 8          # безпечний ліміт вкладення Discord без бусту сервера
+CARD_ANIMATION_VIDEO_SECONDS = 6   # скільки чекати після відправки mp4/webm (тривалість відео бот не визначає)
+
+# Аукціон карток: ставки резервуються одразу, лот закривається за часом, комісія береться з продавця
+AUCTION_DURATION_HOURS = 24
+AUCTION_COMMISSION_PERCENT = 5
+AUCTION_MIN_STEP_PERCENT = 5   # мінімальний крок ставки, % від поточної
+AUCTION_MIN_RARITY = "mythic"   # виставляти можна цю рідкість і вище
+AUCTION_MAX_PER_USER = 3           # скільки активних лотів одночасно
+
 # Монети за текстові повідомлення: від 0 до 2 за повідомлення від 10 символів.
 # Є окремий кулдаун і добовий ліміт, щоб це не ламало економіку.
 TEXT_COIN_MIN_LENGTH = 10          # мінімум символів (без пробілів)

@@ -253,6 +253,30 @@ class NicknameModal(disnake.ui.Modal):
         )
 
 
+class PacksModal(disnake.ui.Modal):
+    """Вікно купівлі паків карток: кількість (знижка росте з кількістю)."""
+
+    def __init__(self, pack: str):
+        super().__init__(
+            title="Покупка паков" + (" (премиум)" if pack == "premium" else ""),
+            custom_id=f"shop:packs_modal:{pack}",
+            components=[disnake.ui.TextInput(label="Сколько паков купить", custom_id="qty", value="10", max_length=3)],
+        )
+        self.pack = pack
+
+    async def on_error(self, error: Exception, inter: disnake.ModalInteraction) -> None:
+        await _modal_error(error, inter)
+
+    async def callback(self, inter: disnake.ModalInteraction):
+        from utils.cards.helpers import buy_packs  # імпорт тут, щоб уникнути циклу economy <-> cards
+        raw = inter.text_values["qty"].strip()
+        if not raw.isdigit():
+            await inter.response.send_message("❌ Введите число.", ephemeral=True)
+            return
+        text = buy_packs(inter.author, self.pack, int(raw))
+        await inter.response.send_message(text, ephemeral=True)
+
+
 async def dispatch_purchase(inter: disnake.MessageInteraction, item: dict) -> None:
     """Запускає покупку потрібного типу товару."""
     kind = item["kind"]
@@ -262,6 +286,8 @@ async def dispatch_purchase(inter: disnake.MessageInteraction, item: dict) -> No
         await buy_rank(inter, item)
     elif kind == "boost":
         await buy_boost(inter, item)
+    elif kind == "cardpack":
+        await inter.response.send_modal(PacksModal(item["pack"]))
     else:
         # Опитування й зміна ніка потребують форми. Баланс перевіряємо до її показу
         price = final_price(inter.author.id, item["price"])
@@ -335,6 +361,8 @@ class ShopView(disnake.ui.View):
             self.add_item(NavButton("ranks", "Ранги Dota", "🎖️"))
         if page != "boosts":
             self.add_item(NavButton("boosts", "Бусты опыта", "⚡"))
+        if page != "cards":
+            self.add_item(NavButton("cards", "Паки карточек", "🃏"))
 
     async def interaction_check(self, inter: disnake.MessageInteraction) -> bool:
         if self.owner_id is not None and inter.author.id != self.owner_id:

@@ -125,4 +125,5 @@ HeroInfo = [
     { "heroId": 30, "championName": "Witch Doctor", "gender": "Male", "species": [ "Troll" ], "attribute": "Intelligence", "lane": [ "Support", "Hard Support" ], "rangeType": [ "Ranged" ], "complexity": "Easy", "releaseYear": 2006 },
     { "heroId": 42, "championName": "Wraith King", "gender": "Male", "species": [ "Undead", "Wraith" ], "attribute": "Strength", "lane": [ "Carry", "Offlane" ], "rangeType": [ "Melee" ], "complexity": "Easy", "releaseYear": 2004 },
     { "heroId": 22, "championName": "Zeus", "gender": "Male", "species": [ "God" ], "attribute": "Intelligence", "lane": [ "Midlane", "Support" ], "rangeType": [ "Ranged" ], "complexity": "Easy", "releaseYear": 2004 },
+    { "heroId": 155, "championName": "Largo", "gender": "Male", "species": [ "Frog" ], "attribute": "Strength", "lane": [ "Offlane", "Support" ], "rangeType": [ "Melee" ], "complexity": "Medium", "releaseYear": 2025 },
 ]
