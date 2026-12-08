@@ -1,5 +1,6 @@
 import disnake
 from disnake.ext import commands
+from utils.help import build_section_embed
 
 from .subcom.user_sound_cmd import handle_sound_menu, handle_play_named
 from .subcom.stop_cmd import handle_sound_stop
@@ -15,43 +16,33 @@ class SoundSlashCog(commands.Cog):
 
     @commands.slash_command(
         name="sound",
-        description="Soundboard and voice audio controls",
+        description="Саундпад: звуки в голосовом канале",
     )
     async def sound(self, inter: disnake.ApplicationCommandInteraction):
         # Do not respond here. Child commands own the interaction response.
         return
 
-    @sound.sub_command(name="help", description="Show soundboard command help")
+    @sound.sub_command(name="help", description="Справка по саундпаду")
     async def help(self, inter: disnake.ApplicationCommandInteraction):
-        embed = disnake.Embed(
-            title="🔊 Soundboard Help",
-            description=(
-                "`/sound play <name>` — play directly\n"
-                "`/sound menu` — open mixer\n"
-                "`/sound stop` — stop playback\n"
-                "`/sound help` — show this help"
-            ),
-            color=disnake.Color.teal(),
-        )
-        await inter.response.send_message(embed=embed, ephemeral=True)
+        await inter.response.send_message(embed=build_section_embed("sound", inter.author), ephemeral=True)
 
-    @sound.sub_command(name="menu", description="Open the interactive sound mixer")
+    @sound.sub_command(name="menu", description="Открыть микшер звуков")
     async def menu(self, inter: disnake.ApplicationCommandInteraction):
         await handle_sound_menu(inter, self.bot)
 
-    @sound.sub_command(name="stop", description="Stop playback and leave voice")
+    @sound.sub_command(name="stop", description="Остановить звук и выйти из голосового")
     async def stop(self, inter: disnake.ApplicationCommandInteraction):
         await handle_sound_stop(inter)
 
     @sound.sub_command(
         name="play",
-        description="Play a sound directly without opening the mixer",
+        description="Сразу проиграть звук без микшера",
     )
     async def play(
         self,
         inter: disnake.ApplicationCommandInteraction,
         name: str = commands.Param(
-            description="Sound name, path or keyword",
+            description="Название звука или ключевое слово",
             autocomplete=True,
         ),
     ):

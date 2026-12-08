@@ -1,5 +1,6 @@
 import disnake
 from disnake.ext import commands
+from utils.help import build_section_embed
 
 from utils.commands.adm.subcom.bot_cmd import handle_restart, handle_close
 from utils.commands.adm.subcom.exp_cmd import handle_give_exp, handle_set_lvl
@@ -18,22 +19,7 @@ class AdmCog(commands.Cog):
     async def adm(self, ctx: commands.Context, action: str = None, *args):
         # 1. Довідка панелі адміністратора
         if not action or action.lower() in ("help", "h"):
-            embed = disnake.Embed(
-                title="🛡️ Admin Control Panel",
-                description=(
-                    "Available administrative commands:\n\n"
-                    "• `!adm sound` (or `!a s`) — Open interactive sound mixer\n"
-                    "• `!adm give_exp <@user> <amount>` — Grant experience points\n"
-                    "• `!adm set_lvl <@user> <level>` — Set user level\n"
-                    "• `!adm exp_update` — Recalculate experience and levels for all users\n"
-                    "• `!adm sync_roles` — Sync Dota 2 rank roles for all members\n"
-                    "• `!adm restart` — Restart the bot application\n"
-                    "• `!adm close` — Safely terminate bot execution"
-                ),
-                color=disnake.Color.dark_theme()
-            )
-            embed.set_footer(text=f"Invoked by {ctx.author.display_name}")
-            await ctx.send(embed=embed)
+            await ctx.send(embed=build_section_embed("adm", ctx.author))
             return
 
         act = action.lower()

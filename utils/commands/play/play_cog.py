@@ -1,6 +1,7 @@
 import asyncio
 import disnake
 from disnake.ext import commands
+from utils.help import build_section_embed
 from utils.commands.play.subcom.create_cmd import handle_create_party
 from utils.commands.play.subcom.close_cmd import handle_close_room
 from utils.config import VOICE_CATEGORY_ID
@@ -12,19 +13,7 @@ class PlayCog(commands.Cog):
     @commands.group(name="play", aliases=["p"], invoke_without_command=True)
     async def play(self, ctx: commands.Context, action: str = None, *args):
         if not action or action.lower() in ("help", "h"):
-            embed = disnake.Embed(
-                title="🎮 Party Finder & Lobbies",
-                description=(
-                    "Find teammates and manage temporary voice rooms:\n\n"
-                    "• `!play create [game] [mode] [slots] [mmr] [pos]` — Create a lobby\n"
-                    "  *(Example: `!play create Dota2 Ranked 5 3000 Pos2`)*\n"
-                    "• `!play close` — Delete your current party voice channel\n"
-                    "• `!play quick` (or `!p q`) — Quickly create a 5-player Dota 2 All Pick lobby"
-                ),
-                color=disnake.Color.blurple()
-            )
-            embed.set_footer(text=f"Requested by {ctx.author.display_name}")
-            await ctx.send(embed=embed)
+            await ctx.send(embed=build_section_embed("play", ctx.author))
             return
 
         act = action.lower()

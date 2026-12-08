@@ -319,7 +319,7 @@ def build_info_embed(user_id: int) -> disnake.Embed:
             f"Пак: **{CARD_PACK_SIZE}** карточки за {price_text(user_id, CARD_PACK_PRICE)}, "
             f"премиум (минимум «{RARITY_RU[CARD_PREMIUM_MIN_RARITY]}», больше шанс на epic+) за {price_text(user_id, CARD_PREMIUM_PRICE)}.\n"
             f"Раз в сутки бесплатно {CARD_DAILY_COUNT} карточка + бонусы за стрик. Шанс foil: {CARD_FOIL_CHANCE}%.\n\n{chances}\n\n"
-            "`/cards open` · `daily` · `collection` · `view` · `sell` · `craft` · `trade` · `top` · `profile` · `auction`"
+            "Все команды и подробности: `/help cards`"
         ),
         color=disnake.Color.gold(),
     )

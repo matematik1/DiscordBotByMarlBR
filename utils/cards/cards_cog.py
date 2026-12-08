@@ -3,6 +3,7 @@ import disnake
 from disnake.ext import commands, tasks
 
 from . import auction, auction_ui, storage, trade as trade_mod
+from utils.help import build_section_embed
 from utils.config import CARD_BULK_MAX_QTY, CARD_CRAFT_COST
 from .data import CARDS, CATALOG, RARITIES, RARITY_EMOJI, RARITY_RU, rarity_rank
 from utils.economy.currency import fmt_money
@@ -134,15 +135,19 @@ class CardsCog(commands.Cog):
         await self.bot.wait_until_ready()
 
     # ---------- Слеш-команди ----------
-    @commands.slash_command(name="cards", description="Карточки героев Dota: паки, коллекция")
+    @commands.slash_command(name="cards", description="Карточки героев Dota: паки, коллекция, обмен, аукцион")
     async def cards(self, inter: disnake.ApplicationCommandInteraction):
         pass
 
-    @cards.sub_command(name="info", description="Цены, шансы и как это работает")
+    @cards.sub_command(name="info", description="Цены, шансы выпадения и правила")
     async def info(self, inter: disnake.ApplicationCommandInteraction):
         await inter.response.send_message(embed=build_info_embed(inter.author.id), ephemeral=True)
 
-    @cards.sub_command(name="open", description="Купить и открыть пак карточек за монеты")
+    @cards.sub_command(name="help", description="Все команды карточек с описанием")
+    async def help_slash(self, inter: disnake.ApplicationCommandInteraction):
+        await inter.response.send_message(embed=build_section_embed("cards", inter.author), ephemeral=True)
+
+    @cards.sub_command(name="open", description="Купить и открыть пак карточек")
     async def open(
         self,
         inter: disnake.ApplicationCommandInteraction,
@@ -153,13 +158,13 @@ class CardsCog(commands.Cog):
         reply = await open_pack(inter.author, pack == "premium")
         await _show_slash(inter, reply)
 
-    @cards.sub_command(name="daily", description="Бесплатная карточка раз в сутки")
+    @cards.sub_command(name="daily", description="Бесплатная карточка раз в сутки (+ бонусы за серию)")
     async def daily(self, inter: disnake.ApplicationCommandInteraction):
         await inter.response.defer()
         reply = await open_daily(inter.author)
         await _show_slash(inter, reply)
 
-    @cards.sub_command(name="collection", description="Показать коллекцию карточек")
+    @cards.sub_command(name="collection", description="Показать коллекцию (свою или чужую)")
     async def collection(
         self,
         inter: disnake.ApplicationCommandInteraction,
@@ -172,7 +177,7 @@ class CardsCog(commands.Cog):
         await inter.response.defer()
         await _collection(inter, member, inter.author.id, slash=True)
 
-    @cards.sub_command(name="view", description="Показать свою карточку героя")
+    @cards.sub_command(name="view", description="Показать свою карточку героя крупным планом")
     async def view(
         self,
         inter: disnake.ApplicationCommandInteraction,
@@ -194,7 +199,7 @@ class CardsCog(commands.Cog):
         await inter.response.defer(ephemeral=True)
         await _sell(inter, inter.author, rarity, slash=True)
 
-    @cards.sub_command(name="profile", description="Профиль коллекционера: гарантия, стрик, бонусы")
+    @cards.sub_command(name="profile", description="Ваш профиль коллекционера: гарантии, серия, бонусы")
     async def profile(self, inter: disnake.ApplicationCommandInteraction):
         await inter.response.send_message(embed=build_profile_embed(inter.author), ephemeral=True)
 
@@ -202,7 +207,7 @@ class CardsCog(commands.Cog):
     async def top(self, inter: disnake.ApplicationCommandInteraction):
         await inter.response.send_message(embed=build_top_embed(inter.author.id))
 
-    @cards.sub_command(name="craft", description="Крафт: лишние копии одной редкости в карточку редкостью выше")
+    @cards.sub_command(name="craft", description="Крафт: лишние копии → карточка редкостью выше")
     async def craft_cmd(
         self,
         inter: disnake.ApplicationCommandInteraction,
@@ -231,7 +236,7 @@ class CardsCog(commands.Cog):
         text = buy_packs(inter.author, pack, quantity)
         await inter.response.send_message(text, ephemeral=text.startswith("❌"))
 
-    @cards.sub_command(name="sellfoil", description="Продать свою foil-карточку (даже если она одна)")
+    @cards.sub_command(name="sellfoil", description="Продать foil-карточку (даже единственную)")
     async def sellfoil(
         self,
         inter: disnake.ApplicationCommandInteraction,
@@ -276,7 +281,7 @@ class CardsCog(commands.Cog):
         embed, file = await auction_ui.list_reply(auction.active_lots())
         await inter.edit_original_response(embed=embed, **({"file": file} if file else {}))
 
-    @auction_group.sub_command(name="create", description="Выставить карточку на аукцион (выберите из своих)")
+    @auction_group.sub_command(name="create", description="Выставить карточку на аукцион")
     async def auction_create(
         self,
         inter: disnake.ApplicationCommandInteraction,
@@ -382,6 +387,11 @@ class CardsCog(commands.Cog):
     async def cards_prefix(self, ctx: commands.Context):
         """Довідка по картках: !cards"""
         await ctx.send(embed=build_info_embed(ctx.author.id))
+
+    @cards_prefix.command(name="help", aliases=["h"])
+    async def help_prefix(self, ctx: commands.Context):
+        """Подробная справка по карточкам: !cards help"""
+        await ctx.send(embed=build_section_embed("cards", ctx.author))
 
     @cards_prefix.command(name="open")
     async def open_prefix(self, ctx: commands.Context, pack: str = "standard"):
