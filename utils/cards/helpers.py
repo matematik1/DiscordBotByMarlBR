@@ -10,7 +10,7 @@ from PIL import Image, ImageSequence
 from utils.config import (
     CARD_FOIL_CRAFT_CHANCE, CARD_FOIL_CRAFT_SAME_CHANCE, CARD_FOIL_SELL_HIGH_FROM, CARD_FOIL_SELL_MULT_HIGH,
     CARD_FOIL_SELL_MULT_LOW, CARD_BULK_MAX_DISCOUNT, CARD_BULK_MAX_QTY, CARD_BULK_STEP, CARD_CRAFT_COST, CARD_FEATURED_CHANCE, CARD_FOIL_CHANCE, CARD_PREMIUM_MIN_RARITY, CARD_PITY, CARD_PREMIUM_PRICE, CARD_FOIL_SCORE_BONUS, CARD_SCORE, CARD_STREAK_REWARDS, CARD_RANK_DAILY_BONUS, CARD_RANK_DAILY_MIN_TIER, DOTA_RANK_ID,
-    CARD_ANIMATION_BY_RARITY, CARD_ANIMATION_DIR, CARD_HOLO_DIR, CARD_HOLO_ENABLED, CARD_HOLO_SECONDS, CARD_ANIMATION_EMBED_COLOR, CARD_ANIMATION_MAX_MB, CARD_ANIMATION_VIDEO_SECONDS, CARD_DAILY_COUNT,
+    CARD_ANIMATION_BY_RARITY, CARD_ANIMATION_DIR, CARD_HOLO_DIR, CARD_HOLO_ENABLED, CARD_ANIMATION_EMBED_COLOR, CARD_ANIMATION_MAX_MB, CARD_ANIMATION_VIDEO_SECONDS, CARD_DAILY_COUNT,
     CARD_PACK_PRICE, CARD_PACK_SIZE, CARD_RARITY_WEIGHTS, CARD_SELL_PRICES,
 )
 from utils.economy.currency import fmt_money, fmt_plain
@@ -87,7 +87,7 @@ FRAME_PAUSE = 0.6   # запас після GIF, щоб він встиг доі
 _VIDEO_EXT = (".mp4", ".webm", ".mov")
 
 
-def find_custom_animation(rarity: str) -> tuple[str, float, bool] | None:
+def find_custom_animation(rarity: str, directory: str | None = None) -> tuple[str, float, bool] | None:
     """Шукає готову анімацію для рідкості: (шлях, тривалість у секундах, це_відео).
 
     Порядок: <рідкість>.*, потім default.*; GIF мають пріоритет над відео. Файли більші за
@@ -95,7 +95,7 @@ def find_custom_animation(rarity: str) -> tuple[str, float, bool] | None:
     """
     for name in ((rarity, "default") if CARD_ANIMATION_BY_RARITY else ("default",)):
         for ext in (".gif", *_VIDEO_EXT):
-            path = os.path.join(CARD_ANIMATION_DIR, name + ext)
+            path = os.path.join(directory or CARD_ANIMATION_DIR, name + ext)
             if not os.path.isfile(path):
                 continue
             if os.path.getsize(path) > CARD_ANIMATION_MAX_MB * 1024 * 1024:
@@ -112,16 +112,6 @@ def find_custom_animation(rarity: str) -> tuple[str, float, bool] | None:
     return None
 
 
-def find_holo_animation(rarity: str) -> str | None:
-    """GIF голографічної картки для рідкості (assets/pack_open_holo/<рідкість>.gif) або None."""
-    if not CARD_HOLO_ENABLED:
-        return None
-    path = os.path.join(CARD_HOLO_DIR, rarity + ".gif")
-    if os.path.isfile(path) and os.path.getsize(path) <= CARD_ANIMATION_MAX_MB * 1024 * 1024:
-        return path
-    return None
-
-
 async def play_open_animation(edit, reply: CardReply, view: disnake.ui.View | None = None):
     """Анімація через edit(**kwargs): спочатку GIF, потім результат (embed, картинка карток, кнопки).
 
@@ -129,7 +119,13 @@ async def play_open_animation(edit, reply: CardReply, view: disnake.ui.View | No
     """
     best = max(reply.cards, key=lambda c: rarity_rank(c.rarity))
     try:
-        custom = find_custom_animation(best.rarity)
+        custom = None
+        foil_cards = [c for c, f in zip(reply.cards, reply.foils or []) if f]
+        if CARD_HOLO_ENABLED and foil_cards:
+            # випала голо (foil) картка: окрема анімація відкриття паку для її рідкості
+            holo_best = max(foil_cards, key=lambda c: rarity_rank(c.rarity))
+            custom = find_custom_animation(holo_best.rarity, CARD_HOLO_DIR)
+        custom = custom or find_custom_animation(best.rarity)
         if custom and custom[2]:
             # Відео Discord грає лише як вкладення повідомлення, не всередині embed
             path, duration, _ = custom
@@ -146,12 +142,6 @@ async def play_open_animation(edit, reply: CardReply, view: disnake.ui.View | No
             intro.set_image(url="attachment://" + filename)
             await edit(content=None, embed=intro, file=disnake.File(source, filename=filename))
         await asyncio.sleep(duration + FRAME_PAUSE)
-        holo = find_holo_animation(best.rarity)
-        if holo:
-            stage = disnake.Embed(title="✨ Голограмма...", color=disnake.Color.from_rgb(*CARD_ANIMATION_EMBED_COLOR))
-            stage.set_image(url="attachment://holo.gif")
-            await edit(content=None, embed=stage, file=disnake.File(holo, filename="holo.gif"))
-            await asyncio.sleep(CARD_HOLO_SECONDS)
     except disnake.HTTPException:
         pass  # анімація не вдалась (ліміти, видалене повідомлення): просто покажемо результат
     return await edit(content=None, embed=reply.embed, file=reply.file, attachments=[], view=view or disnake.utils.MISSING)
