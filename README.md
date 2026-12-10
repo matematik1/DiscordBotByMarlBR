@@ -217,7 +217,8 @@ ID каналів, ролей (авто-роль, роль «адекватно�
 | `/cards open\|daily\|collection\|view\|sell\|info`, `!cards` | Усі | Картки героїв Dota |
 | `/rank`, `/exp`, `/top` | Усі | Рівень, XP, таблиця лідерів |
 | `/dota connect\|profile\|roll\|random\|hero` | Усі | Dota 2 |
-| `/duel shootout\|roulette` | Усі | Дуелі |
+| `/duel shootout\|roulette @user [ставка]` | Усі | Дуелі зі ставкою монет (переможець бере банк) |
+| `/duel top`, `/duel stats [@user]` | Усі | Рейтинг дуелянтів і особиста статистика |
 | `/play`, `/sound` | Усі | Пошук гравців, саундпад |
 | `/webhook panel` | Адмін | Надіслати панель підключення |
 | `/adm give_exp\|set_lvl\|sync_roles\|clear\|sound\|restart\|close` | Адмін | Адміністрування |

@@ -1,6 +1,8 @@
 import random
 import disnake
 
+from utils import duel_core
+
 # --- ПУЛИ GIF-АНІМАЦІЙ ---
 GIFS_DUEL_START = [
     "https://media0.giphy.com/media/v1.Y2lkPTc5MGI3NjExOW5uZ3B0ZXlqMWF1ZHdwd2dyNmxhZGVlczZ2bnBybjA2dWNnN2ltZSZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/fX8771PO1eATJz6r4R/giphy.gif"
@@ -65,14 +67,22 @@ class DuelInviteView(disnake.ui.View):
 
 class RussianRouletteView(disnake.ui.View):
     """Покроковий барабан російської рулетки з чергою пострілів."""
-    def __init__(self, p1: disnake.Member, p2: disnake.Member):
+    def __init__(self, p1: disnake.Member, p2: disnake.Member, bet: int = 0):
         super().__init__(timeout=60.0)
         self.p1 = p1
         self.p2 = p2
+        self.bet = bet          # ставка вже знята з обох (ескроу)
+        self.finished = False
         self.turn = random.choice([p1, p2])
         self.cylinder = [0, 0, 0, 0, 0, 1]
         random.shuffle(self.cylinder)
         self.chamber_index = 0
+
+    async def on_timeout(self):
+        # Гру кинули без результату: повертаємо ставки обом
+        if not self.finished:
+            self.finished = True
+            duel_core.refund(self.p1, self.p2, self.bet)
 
     @disnake.ui.button(label="Pull Trigger", style=disnake.ButtonStyle.danger, emoji="🔫")
     async def trigger_btn(self, button: disnake.ui.Button, inter: disnake.MessageInteraction):
@@ -87,6 +97,8 @@ class RussianRouletteView(disnake.ui.View):
             loser = self.turn
             winner = self.p2 if loser.id == self.p1.id else self.p1
             self.stop()
+            self.finished = True
+            duel_core.settle(winner, loser, self.bet)
 
             embed = disnake.Embed(
                 title="💥 *BANG!*",
@@ -94,6 +106,7 @@ class RussianRouletteView(disnake.ui.View):
                     f"**Chamber {self.chamber_index}/6 was loaded!**\n\n"
                     f"💀 {loser.mention} pulled the trigger and lost.\n"
                     f"🏆 **Winner:** {winner.mention}"
+                    + duel_core.payout_text(self.bet)
                 ),
                 color=disnake.Color.dark_red()
             )
