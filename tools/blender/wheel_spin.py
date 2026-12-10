@@ -2,8 +2,8 @@
 Генератор GIF для колеса фортуни (Blender 4.2+ / 5.x, рушій Eevee).
 
 Одна універсальна анімація без результату: колесо з'являється, робить замах назад,
-сильно розкручується, крутиться на повній швидкості й повільно гальмує (стрілка клацає
-по кілочках), в кінці спалах. Сам виграш бот показує в embed після GIF.
+сильно розкручується, крутиться на повній швидкості (стрілка клацає по кілочках) і в кінці
+вибухає спалахом, ніколи не зупиняючись на призі. Сам виграш бот показує в embed після GIF.
 
 Колесо: 8 об'ємних трикутних секторів (по одному на лот), на кожному іконка типу призу:
   1 монета · 2 монети · 3 монети (джекпот) · XP · XP×2 · звичайний пак · преміум-пак.
@@ -37,7 +37,7 @@ from pack_open import (  # noqa: E402  (спільні функції: текс�
 )
 
 FPS = 24
-FRAMES = 110
+FRAMES = 96
 RES_X, RES_Y = 600, 400
 ORTHO = 23.5
 N = 8                    # кількість секторів
@@ -48,8 +48,7 @@ R_OUT, R_IN, H = 6.0, 1.45, 0.5
 T_POP = 12               # колесо з'являється
 T_WIND = 21              # кінець замаху назад
 T_FAST = 40              # кінець розгону
-T_BRAKE = 62             # початок гальмування
-T_STOP = 101             # кінець гальмування (колесо майже стоїть)
+T_BURST = 74             # початок фіналу: колесо розкручується ще сильніше і вибухає спалахом
 V_MAX = 21.0             # градусів за кадр на повній швидкості
 
 # Сектори: (іконка, кількість, колір)
@@ -293,9 +292,9 @@ def build_scene():
         ic = bpy.context.active_object
         ic.name = f"Icon{i}"
         ic.data.materials.append(im)
-        ic.scale = (2.0, 2.0, 1)
+        ic.scale = (1.45, 1.45, 1)
         ang = -math.radians(i * STEP)
-        ic.location = (3.95 * math.sin(-ang), 3.95 * math.cos(-ang), H + 0.02)
+        ic.location = (4.1 * math.sin(-ang), 4.1 * math.cos(-ang), H + 0.02)
         ic.rotation_euler = (0, 0, ang)
         ic.visible_shadow = False
         ic.parent = rig
@@ -434,10 +433,10 @@ def speed(f):
     if f < T_FAST:                      # різкий розгін
         p = (f - T_WIND) / (T_FAST - T_WIND)
         return V_MAX * p ** 1.6
-    if f < T_BRAKE:
+    if f < T_BURST:
         return V_MAX
-    p = min((f - T_BRAKE) / (T_STOP - T_BRAKE), 1.0)
-    return V_MAX * (1 - p) ** 2.3 + 0.35 * (1 - p)
+    # фінал: ще сильніше розкручування, колесо не зупиняється
+    return V_MAX * (1 + 0.25 * min((f - T_BURST) / 14, 1.0))
 
 
 def animate(S):
@@ -450,6 +449,10 @@ def animate(S):
 
         # поява корпусу
         s = max(ease_out_back(min((f - 1) / (T_POP - 1), 1.0)), 0.001)
+        bp = smooth((f - T_BURST) / 16)
+        s *= 1 + 0.18 * bp                   # колесо роздувається перед вибухом
+        body.location = (0.18 * bp * math.sin(f * 5.1), 0.18 * bp * math.cos(f * 4.3), 0)
+        body.keyframe_insert("location", frame=f)
         body.scale = (s, s, s)
         body.keyframe_insert("scale", frame=f)
 
@@ -473,14 +476,17 @@ def animate(S):
 
         # ореол/промені розгораються разом зі швидкістю, в кінці спалах
         sp = min(abs(v) / V_MAX, 1.0)
-        S["rays"].color = (1, 1, 1, 0.28 * sp)
+        bp = smooth((f - T_BURST) / 16)
+        S["rays"].color = (1, 1, 1, min(0.28 * sp + 0.5 * bp, 0.9))
         S["rays"].keyframe_insert("color", index=3, frame=f)
         S["rays"].rotation_euler = (0, 0, math.radians(f * 1.6))
         S["rays"].keyframe_insert("rotation_euler", index=2, frame=f)
         S["aura"].color = (1, 1, 1, 0.35 + 0.35 * sp)
         S["aura"].keyframe_insert("color", index=3, frame=f)
-        fl = smooth((f - (FRAMES - 8)) / 7)
-        S["flash"].color = (1, 1, 1, 0.9 * fl)
+        fl = smooth((f - (T_BURST + 6)) / 14)
+        S["flash"].scale = (16 * (0.6 + 0.9 * fl), 16 * (0.6 + 0.9 * fl), 1)
+        S["flash"].keyframe_insert("scale", frame=f)
+        S["flash"].color = (1, 1, 1, fl)
         S["flash"].keyframe_insert("color", index=3, frame=f)
 
 
