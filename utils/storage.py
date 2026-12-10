@@ -1,30 +1,19 @@
-import json
 import os
 from utils.event.exp_sustem.helpers import check_level_up
+from utils.jsonstore import read_json, update_json
 
 DATA_FILE = os.path.join("data", "users.json")
 DATA_EXP_FILE = os.path.join("data", "exp.json")
 DATA_MONEY_FILE = os.path.join("data", "money.json")
 
 def ensure_data_dir():
+    """Створює теку data/ (самі файли створюються при першому записі)."""
     os.makedirs("data", exist_ok=True)
-    if not os.path.exists(DATA_FILE):
-        with open(DATA_FILE, "w", encoding="utf-8") as f:
-            json.dump({}, f)
-
-    if not os.path.exists(DATA_EXP_FILE):
-        with open(DATA_EXP_FILE, "w", encoding="utf-8") as f:
-            json.dump({}, f)
-
-    if not os.path.exists(DATA_MONEY_FILE):
-        with open(DATA_MONEY_FILE, "w", encoding="utf-8") as f:
-            json.dump({}, f)
 
 #------------------- USERS --------------------
 def get_user_data(discord_id: int) -> dict | None:
     ensure_data_dir()
-    with open(DATA_FILE, "r", encoding="utf-8") as f:
-        data = json.load(f)
+    data = read_json(DATA_FILE, default={})
     return data.get(str(discord_id))
 
 def get_user_steam_id(discord_id: int) -> int | None:
@@ -37,24 +26,19 @@ def get_user_steam_id(discord_id: int) -> int | None:
 
 def save_user_steam_id(discord_id: int, discord_name: str, account_id: int, steam_name: str = "Unknown"):
     ensure_data_dir()
-    with open(DATA_FILE, "r", encoding="utf-8") as f:
-        data = json.load(f)
+    with update_json(DATA_FILE, default={}) as data:
     
-    data[str(discord_id)] = {
-        "discord_id": discord_id,
-        "discord_username": discord_name,
-        "account_id": account_id,
-        "steam_name": steam_name
-    }
-
-    with open(DATA_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=4, ensure_ascii=False)
+        data[str(discord_id)] = {
+            "discord_id": discord_id,
+            "discord_username": discord_name,
+            "account_id": account_id,
+            "steam_name": steam_name
+        }
 
 def get_all_users_data() -> dict:
     """Повертає словник з даними всіх користувачів (Dota-акаунти)."""
     ensure_data_dir()
-    with open(DATA_FILE, "r", encoding="utf-8") as f:
-        data = json.load(f)
+    data = read_json(DATA_FILE, default={})
     return data
 #---------------------- USERS END ------------------------------
 
@@ -62,74 +46,62 @@ def get_all_users_data() -> dict:
 def add_user_exp(user_id: int, xp_amount: int, username: str = None) -> dict:
     ensure_data_dir()
     
-    with open(DATA_EXP_FILE, "r", encoding="utf-8") as f:
-        data = json.load(f)
+    with update_json(DATA_EXP_FILE, default={}) as data:
 
-    user_key = str(user_id)
+        user_key = str(user_id)
 
-    if user_key not in data:
-        data[user_key] = {
-            "user_id": user_id,
-            "username": username or "Unknown",
-            "xp": 0,
-            "lvl": 1
-        }
-    else:
-        if username:
-            data[user_key]["username"] = username
+        if user_key not in data:
+            data[user_key] = {
+                "user_id": user_id,
+                "username": username or "Unknown",
+                "xp": 0,
+                "lvl": 1
+            }
+        else:
+            if username:
+                data[user_key]["username"] = username
 
-    data[user_key]["xp"] += xp_amount
+        data[user_key]["xp"] += xp_amount
 
-    with open(DATA_EXP_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=4, ensure_ascii=False)
 
-    return data[user_key]
+        return data[user_key]
 
 def update_user_exp_and_lvl(user_id: int, new_xp: int, new_lvl: int, username: str = None):
     ensure_data_dir()
-    with open(DATA_EXP_FILE, "r", encoding="utf-8") as f:
-        data = json.load(f)
+    with update_json(DATA_EXP_FILE, default={}) as data:
 
-    user_key = str(user_id)
-    if user_key not in data:
-        data[user_key] = {
-            "user_id": user_id,
-            "username": username or "Unknown",
-            "xp": 0,
-            "lvl": 1
-        }
+        user_key = str(user_id)
+        if user_key not in data:
+            data[user_key] = {
+                "user_id": user_id,
+                "username": username or "Unknown",
+                "xp": 0,
+                "lvl": 1
+            }
 
-    data[user_key]["xp"] = new_xp
-    data[user_key]["lvl"] = new_lvl
-    if username:
-        data[user_key]["username"] = username
-
-    with open(DATA_EXP_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=4, ensure_ascii=False)
+        data[user_key]["xp"] = new_xp
+        data[user_key]["lvl"] = new_lvl
+        if username:
+            data[user_key]["username"] = username
 
 def get_user_exp(user_id: int) -> dict:
     ensure_data_dir()
-    with open(DATA_EXP_FILE, "r", encoding="utf-8") as f:
-        data = json.load(f)
+    data = read_json(DATA_EXP_FILE, default={})
 
     user_key = str(user_id)
     return data.get(user_key, {"user_id": user_id, "xp": 0, "lvl": 1})
 
 def set_user_level(user_id: int, new_lvl: int):
     ensure_data_dir()
-    with open(DATA_EXP_FILE, "r", encoding="utf-8") as f:
-        data = json.load(f)
+    with update_json(DATA_EXP_FILE, default={}) as data:
 
-    user_key = str(user_id)
-    if user_key in data:
-        data[user_key]["lvl"] = new_lvl
-        with open(DATA_EXP_FILE, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=4, ensure_ascii=False)
+        user_key = str(user_id)
+        if user_key in data:
+            data[user_key]["lvl"] = new_lvl
 
 def get_top_users(limit: int = 10) -> list[dict]:
     ensure_data_dir()
-    with open(DATA_EXP_FILE, "r", encoding="utf-8") as f:
-        data = json.load(f)
+    data = read_json(DATA_EXP_FILE, default={})
 
     users = list(data.values())
 
@@ -139,30 +111,26 @@ def get_top_users(limit: int = 10) -> list[dict]:
 
 def recalculate_all_levels() -> int:
     ensure_data_dir()
-    with open(DATA_EXP_FILE, "r", encoding="utf-8") as f:
-        data = json.load(f)
+    with update_json(DATA_EXP_FILE, default={}) as data:
 
-    updated_count = 0
-    for user_id, user_info in data.items():
-        raw_xp = user_info.get("xp", 0)
-        raw_lvl = user_info.get("lvl", 1)
+        updated_count = 0
+        for user_id, user_info in data.items():
+            raw_xp = user_info.get("xp", 0)
+            raw_lvl = user_info.get("lvl", 1)
 
-        # Вычисляем правильные целочисленные значения
-        clean_xp, clean_lvl, _ = check_level_up(int(raw_xp), int(raw_lvl))
+            # Вычисляем правильные целочисленные значения
+            clean_xp, clean_lvl, _ = check_level_up(int(raw_xp), int(raw_lvl))
         
-        user_info["xp"] = clean_xp
-        user_info["lvl"] = clean_lvl
-        updated_count += 1
+            user_info["xp"] = clean_xp
+            user_info["lvl"] = clean_lvl
+            updated_count += 1
 
-    with open(DATA_EXP_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=4, ensure_ascii=False)
 
-    return updated_count
+        return updated_count
 
 def get_all_exp_data() -> dict:
     ensure_data_dir()
-    with open(DATA_EXP_FILE, "r", encoding="utf-8") as f:
-        data = json.load(f)
+    data = read_json(DATA_EXP_FILE, default={})
     return data
 #-------------------------- EXP END ---------------------------
 
@@ -171,29 +139,26 @@ def change_user_money(user_id: int, money_amount: int, username: str = None) -> 
     """Универсальная функция для изменения баланса пользователя (принимает и + и -)"""
     ensure_data_dir()
     
-    with open(DATA_MONEY_FILE, "r", encoding="utf-8") as f:
-        data = json.load(f)
+    with update_json(DATA_MONEY_FILE, default={}) as data:
 
-    user_key = str(user_id)
+        user_key = str(user_id)
 
-    if user_key not in data:
-        data[user_key] = {
-            "user_id": user_id,
-            "username": username or "Unknown",
-            "money": 0
-        }
-    elif username:
-        data[user_key]["username"] = username
+        if user_key not in data:
+            data[user_key] = {
+                "user_id": user_id,
+                "username": username or "Unknown",
+                "money": 0
+            }
+        elif username:
+            data[user_key]["username"] = username
 
-    data[user_key]["money"] += money_amount
+        data[user_key]["money"] += money_amount
 
-    if data[user_key]["money"] < 0:
-        data[user_key]["money"] = 0
+        if data[user_key]["money"] < 0:
+            data[user_key]["money"] = 0
 
-    with open(DATA_MONEY_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=4, ensure_ascii=False)
 
-    return data[user_key]
+        return data[user_key]
 
 def add_user_money(user_id: int, money_amount: int, username: str = None) -> dict:
     return change_user_money(user_id, int(money_amount), username)
@@ -213,8 +178,7 @@ def remove_usr_monay(user_id: int, money_amount: int, username: str = None) -> d
 
 def get_user_money(user_id: int) -> dict:
     ensure_data_dir()
-    with open(DATA_MONEY_FILE, "r", encoding="utf-8") as f:
-        data = json.load(f)
+    data = read_json(DATA_MONEY_FILE, default={})
 
     user_key = str(user_id)
     return data.get(user_key, {"user_id": user_id, "username": "Unknown", "money": 0})
@@ -234,8 +198,7 @@ def try_spend_money(user_id: int, amount: int, username: str = None) -> bool:
 
 def get_money_top_users(limit: int = 10) -> list[dict]:
     ensure_data_dir()
-    with open(DATA_MONEY_FILE, "r", encoding="utf-8") as f:
-        data = json.load(f)
+    data = read_json(DATA_MONEY_FILE, default={})
 
     users = list(data.values())
 
@@ -245,7 +208,6 @@ def get_money_top_users(limit: int = 10) -> list[dict]:
 
 def get_all_money_data() -> dict:
     ensure_data_dir()
-    with open(DATA_MONEY_FILE, "r", encoding="utf-8") as f:
-        data = json.load(f)
+    data = read_json(DATA_MONEY_FILE, default={})
     return data
 #------------------------ MONEY END ------------------------------------

@@ -1,4 +1,3 @@
-import json
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from pathlib import Path
@@ -8,34 +7,24 @@ from disnake.ext import commands, tasks
 
 from utils.config import TROLL_ROLE_ID
 from utils.event.money_system.helpers import SALARY_CONFIG
+from utils.jsonstore import read_json, write_json
 from utils.storage import add_user_money
 
 SALARY_STATE_FILE = Path("data") / "salary_claims.json"
 
 
 def _load_claims() -> set[str]:
-    SALARY_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-    if not SALARY_STATE_FILE.exists():
-        return set()
-    try:
-        data = json.loads(SALARY_STATE_FILE.read_text(encoding="utf-8"))
-        return set(data) if isinstance(data, list) else set()
-    except (OSError, json.JSONDecodeError):
-        return set()
+    data = read_json(SALARY_STATE_FILE, default=[])
+    return set(data) if isinstance(data, list) else set()
 
 
 def _save_claims(claims: set[str]) -> None:
-    SALARY_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-
     # Keep only recent claims. Four salary slots per day are enough to
     # preserve a few weeks of restart protection without growing forever.
     if len(claims) > 10000:
         claims = set(sorted(claims)[-5000:])
 
-    SALARY_STATE_FILE.write_text(
-        json.dumps(sorted(claims), ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+    write_json(SALARY_STATE_FILE, sorted(claims))
 
 
 class SalarySystem(commands.Cog):

@@ -7,24 +7,19 @@
     "role_expiry": [{"user_id": 1, "guild_id": 2, "role_id": 3, "expires": <unix-час>}]
 }
 """
-import json
 import os
 import time
 
 from utils.config import XP_BOOST_MULTIPLIER
+from utils.jsonstore import read_json, write_json
 
 SHOP_STATE_FILE = os.path.join("data", "shop.json")
 
 
 def _load() -> dict:
-    os.makedirs("data", exist_ok=True)
-    data = {}
-    if os.path.exists(SHOP_STATE_FILE):
-        try:
-            with open(SHOP_STATE_FILE, "r", encoding="utf-8") as f:
-                data = json.load(f)
-        except (OSError, json.JSONDecodeError):
-            data = {}
+    data = read_json(SHOP_STATE_FILE, default={})
+    if not isinstance(data, dict):
+        data = {}
     data.setdefault("boosts", {})
     data.setdefault("server_boost", 0)
     data.setdefault("role_expiry", [])
@@ -32,9 +27,7 @@ def _load() -> dict:
 
 
 def _save(data: dict) -> None:
-    os.makedirs("data", exist_ok=True)
-    with open(SHOP_STATE_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=4, ensure_ascii=False)
+    write_json(SHOP_STATE_FILE, data)
 
 
 # ---------- Бустер XP ----------
