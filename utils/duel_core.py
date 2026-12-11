@@ -1,38 +1,23 @@
 """Ядро дуелей: ставки (ескроу), статистика перемог/поразок і рейтинг.
 
-Зберігання ізольоване в _load/_save (data/duel_stats.json, запис через тимчасовий файл),
-щоб за потреби легко перейти на спільний атомарний/блокований JSON-хелпер.
+Статистика в data/duel_stats.json через utils.jsonstore (атомарний запис, блокування, .bak).
 Баланс монет іде через utils.storage (try_spend_money / add_user_money).
 """
-import json
 import os
 
 import disnake
 
 from utils.config import DUEL_MAX_BET, DUEL_MIN_BET, DUEL_TOP_LIMIT
+from utils.jsonstore import read_json, update_json
 from utils.economy.currency import fmt_money
 from utils.storage import add_user_money, get_user_money, try_spend_money
 
 STATS_FILE = os.path.join("data", "duel_stats.json")
 
 
-# ---------------- зберігання (єдине місце роботи з файлом) ----------------
+# ---------------- зберігання (спільний безпечний JSON-хелпер) ----------------
 def _load() -> dict:
-    if not os.path.exists(STATS_FILE):
-        return {}
-    try:
-        with open(STATS_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except (json.JSONDecodeError, OSError):
-        return {}
-
-
-def _save(data: dict) -> None:
-    os.makedirs(os.path.dirname(STATS_FILE), exist_ok=True)
-    tmp = STATS_FILE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=4, ensure_ascii=False)
-    os.replace(tmp, STATS_FILE)  # атомарна заміна: файл не лишиться напівзаписаним
+    return read_json(STATS_FILE, default={})
 
 
 # ---------------- статистика ----------------
@@ -44,13 +29,12 @@ def _entry(data: dict, member) -> dict:
 
 def record_result(winner, loser, bet: int) -> None:
     """Записує результат дуелі (синхронно, тож між читанням і записом нічого не втручається)."""
-    data = _load()
-    w, l = _entry(data, winner), _entry(data, loser)
-    w["wins"] += 1
-    l["losses"] += 1
-    w["coins_won"] += bet
-    l["coins_lost"] += bet
-    _save(data)
+    with update_json(STATS_FILE, default={}) as data:
+        w, l = _entry(data, winner), _entry(data, loser)
+        w["wins"] += 1
+        l["losses"] += 1
+        w["coins_won"] += bet
+        l["coins_lost"] += bet
 
 
 def get_stats(user_id: int) -> dict:
