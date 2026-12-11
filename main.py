@@ -72,6 +72,7 @@ EXTENSIONS = [
     "utils.cards.cards_cog",
     "utils.wheel.wheel_cog",
     "utils.daily.daily_cog",
+    "utils.profile.profile_cog",
     "utils.webhook.webhook_cog",
     "utils.event.voice_activity.voice_activity_msg.voice_msg_cog"
 ]
