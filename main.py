@@ -73,7 +73,6 @@ EXTENSIONS = [
     "utils.wheel.wheel_cog",
     "utils.quests.quests_cog",
     "utils.daily.daily_cog",
-    "utils.music.music_cog",
     "utils.profile.profile_cog",
     "utils.webhook.webhook_cog",
     "utils.event.voice_activity.voice_activity_msg.voice_msg_cog"
