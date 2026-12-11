@@ -76,6 +76,8 @@ class DLEGuessModal(disnake.ui.Modal):
             reward, reward_xp = calc_reward(attempts)
             add_user_money(user_id, reward, inter.author.display_name)
             storage.mark_solved(user_id, reward)
+            from utils.quests.core import safe_record  # тижневі квести: DLE вгадано
+            safe_record(user_id, "dle_win", 1, inter.author.display_name)
 
             # Нараховуємо XP і одразу перераховуємо рівень (як у голосовій активності)
             exp_data = add_user_exp(user_id, reward_xp, username=inter.author.display_name)

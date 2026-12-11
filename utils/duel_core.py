@@ -115,6 +115,11 @@ def settle(winner, loser, bet: int) -> None:
     if bet > 0:
         add_user_money(winner.id, bet * 2, winner.display_name)
     record_result(winner, loser, bet)
+    # Тижневі квести: перемога й участь (хук мінімальний, помилки квестів дуель не ламають)
+    from utils.quests.core import safe_record
+    safe_record(winner.id, "duel_win", 1, winner.display_name)
+    safe_record(winner.id, "duel_play", 1, winner.display_name)
+    safe_record(loser.id, "duel_play", 1, loser.display_name)
 
 
 def bet_text(bet: int) -> str:
