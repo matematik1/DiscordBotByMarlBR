@@ -3,8 +3,6 @@ python-dotenv>=1.0
 aiohttp>=3.9
 Pillow>=10.0
 tzdata
-yt-dlp[default]           # звук з YouTube/SoundCloud (+yt-dlp-ejs для YouTube); оновлюйте: pip install -U "yt-dlp[default]"
-deno                      # JS-рантайм для YouTube (бінарник Deno у wheel, ставиться без root)
-yandex-music>=2.2         # Яндекс Музика (потрібен YANDEX_MUSIC_TOKEN)
+yt-dlp
 
 # FFmpeg must also be installed separately and available on PATH for voice playback.

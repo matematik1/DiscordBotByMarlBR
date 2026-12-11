@@ -169,35 +169,6 @@ SECTIONS: dict[str, dict] = {
         ],
         "tip": "Префикс: `!duel` или `!du`.",
     },
-    "music": {
-        "emoji": "🎶", "title": "Музыка",
-        "blurb": "YouTube, SoundCloud, Spotify, Яндекс Музыка",
-        "intro": (
-            "Зайдите в голосовой канал и включите трек по названию или ссылке. Плейлисты и альбомы Spotify, Яндекс Музыки, "
-            "YouTube и SoundCloud добавляются целиком. Spotify и Яндекс сами не отдают звук, поэтому бот берёт данные трека "
-            "и находит его на YouTube или SoundCloud. Под панелью «Сейчас играет» есть кнопки управления."
-        ),
-        "fields": [
-            ("▶️ Воспроизведение", [
-                ("/music play <название или ссылка> [источник]", "включить трек или плейлист, `!music play ...`, `!m ...`"),
-                ("/music search <запрос>", "список результатов с выбором, `!music search ...`"),
-                ("/music pause · resume · skip · stop", "пауза, продолжить, пропустить, остановить и выйти"),
-                ("/music nowplaying", "показать панель с кнопками снова, `!m np`"),
-            ]),
-            ("📜 Очередь", [
-                ("/music queue [страница]", "показать очередь, `!m q`"),
-                ("/music loop [режим]", "повтор: выкл, один трек, вся очередь"),
-                ("/music shuffle · clear", "перемешать или очистить очередь"),
-                ("/music remove <номер>", "убрать трек из очереди"),
-                ("/music play ... next:True", "поставить трек следующим, `!m next ...`"),
-                ("/music volume [0-100]", "громкость, `!m vol 40`"),
-            ]),
-        ],
-        "tip": (
-            "Источник поиска можно указать префиксом: `sc: lofi` (SoundCloud), `yt:` (YouTube), `sp:` (Spotify), `ym:` (Яндекс). "
-            "Ссылки на Spotify/Яндекс работают, если в `.env` заданы ключи (см. README). Управлять могут те, кто в одном голосовом канале с ботом."
-        ),
-    },
     "sound": {
         "emoji": "🔊", "title": "Саундпад",
         "blurb": "Звуки и мемы в голосовом канале",
@@ -238,14 +209,14 @@ SECTIONS: dict[str, dict] = {
 }
 
 # Порядок розділів у меню
-SECTION_ORDER = ["cards", "wheel", "quests", "economy", "exp", "dota", "play", "duel", "music", "sound", "adm"]
+SECTION_ORDER = ["cards", "wheel", "quests", "economy", "exp", "dota", "play", "duel", "sound", "adm"]
 
 # Аліаси для `!help <розділ>`
 SECTION_ALIASES = {
     "card": "cards", "pack": "cards", "packs": "cards", "auction": "cards", "карточки": "cards", "карты": "cards",
     "wheel": "wheel", "fortune": "wheel", "quests": "quests", "quest": "quests", "квесты": "quests", "колесо": "wheel", "shop": "economy", "balance": "economy", "bal": "economy", "pay": "economy", "dle": "economy", "магазин": "economy",
     "rank": "exp", "top": "exp", "lvl": "exp", "xp": "exp", "опыт": "exp",
-    "m": "music", "музыка": "music", "songs": "music", "d": "dota", "p": "play", "party": "play", "du": "duel", "s": "sound", "a": "adm", "admin": "adm",
+    "d": "dota", "p": "play", "party": "play", "du": "duel", "s": "sound", "a": "adm", "admin": "adm",
 }
 
 SECTION_CHOICES = {f"{SECTIONS[k]['emoji']} {SECTIONS[k]['title']}": k for k in SECTION_ORDER}
