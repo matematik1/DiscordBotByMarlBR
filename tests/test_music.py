@@ -217,6 +217,127 @@ class DisabledServicesTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(tracks[0].source, "youtube")
 
 
+class BlockedSourcesTest(unittest.IsolatedAsyncioTestCase):
+    def test_is_blocked_detection(self):
+        for text in ("ERROR: [youtube] x: Sign in to confirm you’re not a bot. Use --cookies",
+                     "[soundcloud:search] Unable to download webpage: HTTP Error 403: Forbidden", "HTTP Error 429: Too Many Requests"):
+            self.assertTrue(sources.is_blocked(Exception(text)), text)
+        self.assertFalse(sources.is_blocked(Exception("Video unavailable")))
+
+    def test_ytdl_options_cookies_and_proxy(self):
+        import os
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix=".txt") as f, \
+                mock.patch.object(sources, "YTDLP_COOKIES_FILE", f.name), mock.patch.object(sources, "YTDLP_PROXY", "http://p:1"):
+            opts = sources._ytdl().params
+            self.assertEqual((opts["cookiefile"], opts["proxy"]), (f.name, "http://p:1"))
+        with mock.patch.object(sources, "YTDLP_COOKIES_FILE", "/нема/cookies.txt"), mock.patch.object(sources, "YTDLP_PROXY", None), \
+                mock.patch.object(sources, "DEFAULT_COOKIES_FILE", "/нема/root.txt"):
+            opts = sources._ytdl().params
+            self.assertNotIn("cookiefile", opts)
+            self.assertNotIn("proxy", opts)
+
+    def test_cookies_txt_in_project_root_is_picked_up_automatically(self):
+        import os
+        import tempfile
+        self.assertEqual(os.path.basename(sources.DEFAULT_COOKIES_FILE), "cookies.txt")
+        self.assertTrue(os.path.isfile(os.path.join(os.path.dirname(sources.DEFAULT_COOKIES_FILE), "main.py")))   # корінь = поруч із main.py
+        with tempfile.NamedTemporaryFile(suffix=".txt") as root, tempfile.NamedTemporaryFile(suffix=".txt") as custom:
+            with mock.patch.object(sources, "YTDLP_COOKIES_FILE", None), mock.patch.object(sources, "DEFAULT_COOKIES_FILE", root.name):
+                self.assertEqual(sources._ytdl().params["cookiefile"], root.name)
+            with mock.patch.object(sources, "YTDLP_COOKIES_FILE", custom.name), mock.patch.object(sources, "DEFAULT_COOKIES_FILE", root.name):
+                self.assertEqual(sources._ytdl().params["cookiefile"], custom.name)   # явна змінна має пріоритет
+        with mock.patch.object(sources, "YTDLP_COOKIES_FILE", None), mock.patch.object(sources, "DEFAULT_COOKIES_FILE", "/нема/c.txt"):
+            self.assertNotIn("cookiefile", sources._ytdl().params)
+
+    async def test_blocked_message_is_clear_and_short(self):
+        def boom(*a, **k):
+            raise Exception("ERROR: [soundcloud:search] Unable to download webpage: HTTP Error 403: Forbidden\n" + "x" * 500)
+        with mock.patch.object(sources, "_extract", boom), self.assertRaises(sources.SourceBlocked) as cm:
+            await sources.search_ytdlp("q", "soundcloud")
+        msg = str(cm.exception)
+        self.assertIn("SoundCloud", msg)
+        self.assertIn("YTDLP_COOKIES_FILE", msg)
+        self.assertLess(len(msg), 400)
+
+    async def test_youtube_search_falls_back_to_soundcloud(self):
+        async def fake(query, source, limit=5):
+            if source == "youtube":
+                raise sources.SourceBlocked("yt blocked")
+            return [Track(title="sc", url="https://soundcloud.com/a/b", source="soundcloud")]
+        with mock.patch.object(sources, "search_ytdlp", fake):
+            found = await sources.search_tracks("q", "youtube")
+        self.assertEqual(found[0].source, "soundcloud")
+
+    async def test_both_blocked_reports_reason(self):
+        async def fake(query, source, limit=5):
+            raise sources.SourceBlocked(f"{source} blocked")
+        with mock.patch.object(sources, "search_ytdlp", fake), self.assertRaises(sources.SourceBlocked) as cm:
+            await sources.search_tracks("q", "youtube")
+        self.assertIn("youtube", str(cm.exception))
+
+    async def test_stream_retries_with_other_youtube_clients(self):
+        calls = []
+
+        def fake_extract(url, **opts):
+            calls.append(opts.get("extractor_args"))
+            if not opts.get("extractor_args"):
+                raise Exception("Sign in to confirm you’re not a bot")
+            return {"url": "https://stream/ok"}
+        with mock.patch.object(sources, "_extract", fake_extract):
+            stream, _ = await sources.get_stream_url("https://www.youtube.com/watch?v=1")
+        self.assertEqual(stream, "https://stream/ok")
+        self.assertEqual(calls[0], None)
+        self.assertIn("player_client", calls[1]["youtube"])
+
+    async def test_prepare_stream_falls_back_to_soundcloud(self):
+        track = Track(title="1000-7", artist="fem.love - Topic", duration=180, url="https://www.youtube.com/watch?v=1", source="youtube")
+        seen = []
+
+        async def fake_stream(page):
+            seen.append(page)
+            if "youtube" in page:
+                raise sources.SourceBlocked("blocked")
+            return "https://stream/sc", {}
+
+        async def fake_search(query, source, limit=5):
+            self.assertEqual((query, source), ("fem.love - 1000-7", "soundcloud"))
+            return [Track(title="1000-7", duration=181, url="https://soundcloud.com/f/1000", source="soundcloud")]
+        with mock.patch.object(sources, "get_stream_url", fake_stream), mock.patch.object(sources, "search_ytdlp", fake_search):
+            stream, _ = await sources.prepare_stream(track)
+        self.assertEqual((stream, track.stream_source), ("https://stream/sc", "soundcloud"))
+
+
+class AutocompleteTest(unittest.IsolatedAsyncioTestCase):
+    async def test_labels_and_values(self):
+        from utils.music import actions
+        actions._AC_CACHE.clear()
+        calls = []
+
+        async def fake(query, source, limit=5):
+            calls.append(source)
+            return [Track(title="1000-7", artist="fem.love", url="https://www.youtube.com/watch?v=1", source="youtube"),
+                    Track(title="Long", artist="A", url="https://soundcloud.com/" + "x" * 120, source="soundcloud")]
+        with mock.patch.object(actions, "search_tracks", fake):
+            out = await actions.autocomplete("1000-7")
+            again = await actions.autocomplete("1000-7")
+        self.assertEqual(out["fem.love — 1000-7"], "https://www.youtube.com/watch?v=1")
+        self.assertEqual(out["A — Long"], "A - Long")          # надто довге посилання: підставляємо назву
+        self.assertEqual(out, again)
+        self.assertEqual(len(calls), 1)                         # другий виклик із кешу
+
+    async def test_skips_short_urls_errors_and_timeouts(self):
+        from utils.music import actions
+        actions._AC_CACHE.clear()
+
+        async def slow(query, source, limit=5):
+            await asyncio.sleep(10)
+        with mock.patch.object(actions, "search_tracks", slow), mock.patch.object(actions, "_AC_TIMEOUT", 0.05):
+            self.assertEqual(await actions.autocomplete("долгий запрос"), {})
+        self.assertEqual(await actions.autocomplete("ab"), {})
+        self.assertEqual(await actions.autocomplete("https://youtu.be/x"), {})
+
+
 class RenderTest(unittest.TestCase):
     def test_card_without_and_with_cover(self):
         track = Track(title="Очень длинное название трека " * 4, artist="Артист", duration=215, source="spotify", requester_name="Matem")
@@ -279,17 +400,15 @@ class PlayerTest(unittest.IsolatedAsyncioTestCase):
         self.player._close_panel = mock.AsyncMock()
         self.played = []
 
-        async def fake_resolve(track):
-            track.stream_source, track.stream_page = "youtube", track.url or "https://y/x"
-            return track
-
-        async def fake_stream(page):
+        async def fake_prepare(track):
+            page = track.url or "https://y/x"
+            track.stream_source, track.stream_page = "youtube", page
             self.played.append(page)
             if "bad" in page:
                 raise MusicError("битий")
             return "https://stream/" + page.rsplit("/", 1)[-1], {"duration": 100}
 
-        patches = [mock.patch.object(pl, "resolve_track", fake_resolve), mock.patch.object(pl, "get_stream_url", fake_stream),
+        patches = [mock.patch.object(pl, "prepare_stream", fake_prepare),
                    mock.patch.object(pl.disnake, "FFmpegPCMAudio", lambda url, **kw: SimpleNamespace(url=url)),
                    mock.patch.object(pl.disnake, "PCMVolumeTransformer", FakeVolume)]
         for p in patches:
@@ -340,6 +459,40 @@ class PlayerTest(unittest.IsolatedAsyncioTestCase):
         await self.player.enqueue(self.tracks("bad1", "ok"))
         await self.settle()
         self.assertEqual(self.player.queue.current.title, "ok")
+
+    async def test_voice_join_only_after_stream_is_ready(self):
+        events = []
+        self.vc.is_connected = lambda: False     # бот ще не в голосовому
+        channel = SimpleNamespace()
+
+        async def connect(**kw):
+            events.append("connect")
+            self.vc.is_connected = lambda: True
+        channel.connect = connect
+        self.player.target_channel = channel
+        await self.player.enqueue(self.tracks("a"))
+        await self.settle()
+        self.assertEqual(events, ["connect"])
+        self.assertEqual(self.player.queue.current.title, "a")
+
+    async def test_all_tracks_fail_means_no_join_and_cleanup(self):
+        self.vc.is_connected = lambda: False
+        channel = SimpleNamespace(connect=mock.AsyncMock())
+        self.player.target_channel = channel
+        await self.player.enqueue(self.tracks("bad1", "bad2"))
+        await self.settle()
+        channel.connect.assert_not_awaited()                      # у голосовий не заходили
+        self.assertIsNone(self.pl.get_player(777))               # плеєр прибрано
+        self.assertEqual(self.played, ["https://y/bad1", "https://y/bad2"])   # спробував і наступний трек
+        self.assertTrue(self.player.text_channel.send.await_count >= 2)
+
+    async def test_failure_after_playing_leaves_voice(self):
+        self.vc.disconnect = mock.AsyncMock()
+        await self.player.enqueue(self.tracks("a", "bad2"))
+        await self.settle()
+        self.vc.finish()
+        await self.settle()
+        self.vc.disconnect.assert_awaited()    # наступний трек не вдалось дістати, нічого не грає: виходимо
 
     async def test_pause_resume_volume_and_stop(self):
         await self.player.enqueue(self.tracks("a"))

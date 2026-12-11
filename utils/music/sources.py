@@ -5,6 +5,8 @@ Spotify і Яндекс не віддають аудіо напряму, том�
 Файл не імпортує disnake, щоб логіку можна було тестувати окремо.
 """
 import asyncio
+import logging
+import os
 import re
 import time
 from dataclasses import dataclass
@@ -15,7 +17,7 @@ import aiohttp
 
 from utils.config import (
     MUSIC_DEFAULT_SOURCE, MUSIC_MAX_PLAYLIST_TRACKS, MUSIC_MAX_TRACK_SECONDS, MUSIC_RESOLVE_ORDER,
-    SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, YANDEX_MUSIC_TOKEN,
+    SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, YANDEX_MUSIC_TOKEN, YTDLP_COOKIES_FILE, YTDLP_PROXY,
 )
 from .queue import Track
 
@@ -36,8 +38,57 @@ _YANDEX_ALBUM = re.compile(r"music\.yandex\.[a-z]+/album/(\d+)(?:[/?#]|$)")
 _YANDEX_USER_PL = re.compile(r"music\.yandex\.[a-z]+/users/([^/]+)/playlists/(\d+)")
 
 
+log = logging.getLogger("music")
+# cookies.txt поруч із main.py підхоплюється автоматично, якщо YTDLP_COOKIES_FILE не задано
+DEFAULT_COOKIES_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "cookies.txt")
+
+
+def cookies_path() -> Optional[str]:
+    """Файл cookies для yt-dlp: YTDLP_COOKIES_FILE, інакше cookies.txt у корені проєкту. None, якщо файла немає."""
+    if YTDLP_COOKIES_FILE:
+        if os.path.isfile(YTDLP_COOKIES_FILE):
+            return YTDLP_COOKIES_FILE
+        log.warning("YTDLP_COOKIES_FILE вказано, але файла немає: %s", YTDLP_COOKIES_FILE)
+        return None
+    return DEFAULT_COOKIES_FILE if os.path.isfile(DEFAULT_COOKIES_FILE) else None
+
+
 class MusicError(Exception):
     """Помилка з готовим текстом для користувача (російською)."""
+
+
+class SourceBlocked(MusicError):
+    """Сервіс не пускає IP хостингу (bot-check YouTube, 403 SoundCloud): лікується cookies/проксі або запуском з домашнього ПК."""
+
+
+def blocked_text(source: str) -> str:
+    name = SOURCE_LABELS.get(source, "Источник")
+    return (f"{name} не пускает этот хостинг (просит подтвердить, что вы не бот, или отвечает 403). "
+            "Администратору нужны cookies или proxy: переменные YTDLP_COOKIES_FILE / YTDLP_PROXY (см. README), "
+            "либо запуск бота с домашнего ПК.")
+
+
+def is_blocked(exc: BaseException) -> bool:
+    text = str(exc).lower()
+    return ("not a bot" in text or "sign in to confirm" in text or "403" in text and "forbidden" in text
+            or "http error 429" in text or "too many requests" in text)
+
+
+# Альтернативні клієнти YouTube: інколи віддають звук без cookies, коли звичайний клієнт отримує bot-check
+YT_FALLBACK_CLIENTS = {"youtube": {"player_client": ["tv", "android_vr", "web_creator"]}}
+
+
+class _QuietLogger:
+    """Не даємо yt-dlp друкувати простирадла помилок у консоль: причину ми самі пояснюємо користувачу."""
+
+    def debug(self, msg):
+        pass
+
+    def warning(self, msg):
+        pass
+
+    def error(self, msg):
+        log.debug("yt-dlp: %s", msg)
 
 
 @dataclass
@@ -130,7 +181,13 @@ def pick_best_match(candidates: list, duration: Optional[int]) -> Optional[Track
 # ---------------------------------------------------------------------------
 def _ytdl(**opts):
     import yt_dlp   # імпорт тут, щоб тести й імпорт модуля не залежали від наявності yt-dlp
-    base = {"quiet": True, "no_warnings": True, "skip_download": True, "socket_timeout": 15, "retries": 2}
+    base = {"quiet": True, "no_warnings": True, "skip_download": True, "socket_timeout": 15, "retries": 2,
+            "logger": _QuietLogger()}
+    cookies = cookies_path()
+    if cookies:
+        base["cookiefile"] = cookies
+    if YTDLP_PROXY:
+        base["proxy"] = YTDLP_PROXY
     base.update(opts)
     return yt_dlp.YoutubeDL(base)
 
@@ -150,6 +207,8 @@ async def search_ytdlp(query: str, source: str, limit: int = 5) -> list:
     try:
         info = await _run(_extract, f"{prefix}{limit}:{query}", extract_flat=True)
     except Exception as exc:   # yt-dlp кидає DownloadError різних видів; користувачу показуємо загальний текст
+        if is_blocked(exc):
+            raise SourceBlocked(blocked_text(source)) from exc
         raise MusicError(f"Поиск на {SOURCE_LABELS[source]} не удался. Попробуйте другой источник.") from exc
     tracks = [track_from_entry(e, source) for e in (info.get("entries") or [])]
     return [t for t in tracks if t]
@@ -162,6 +221,8 @@ async def load_web_url(url: str, source: str) -> list:
         info = await _run(_extract, url, extract_flat="in_playlist", noplaylist=not is_playlist,
                           playlistend=MUSIC_MAX_PLAYLIST_TRACKS)
     except Exception as exc:
+        if is_blocked(exc):
+            raise SourceBlocked(blocked_text(source)) from exc
         raise MusicError("Не удалось открыть ссылку: она приватная, недоступна или сервис не ответил.") from exc
     entries = info.get("entries") if info.get("_type") == "playlist" else [info]
     tracks = [track_from_entry(e, source) for e in (entries or [])[:MUSIC_MAX_PLAYLIST_TRACKS]]
@@ -173,16 +234,50 @@ async def load_web_url(url: str, source: str) -> list:
 
 async def get_stream_url(page_url: str) -> tuple:
     """Свіжий прямий URL аудіо (посилання живуть недовго, тому беремо перед самим відтворенням) і метадані."""
+    source = "soundcloud" if "soundcloud.com" in page_url else "youtube"
+    info = None
     try:
         info = await _run(_extract, page_url, format="bestaudio/best", noplaylist=True)
     except Exception as exc:
-        raise MusicError("Не удалось получить звук этого трека.") from exc
+        err = exc
+        if source == "youtube" and is_blocked(exc):
+            # Один повтор з іншими клієнтами YouTube (tv/android_vr): без cookies це інколи проходить
+            try:
+                info = await _run(_extract, page_url, format="bestaudio/best", noplaylist=True,
+                                  extractor_args=YT_FALLBACK_CLIENTS)
+            except Exception as exc2:
+                err = exc2
+        if info is None:
+            if is_blocked(err):
+                raise SourceBlocked(blocked_text(source)) from err
+            log.info("Не вдалось отримати стрім %s: %s", page_url, (str(err).splitlines() or [""])[0][:200])
+            raise MusicError("Не удалось получить звук этого трека.") from err
     if info.get("_type") == "playlist" and info.get("entries"):
         info = info["entries"][0]
     stream = info.get("url")
     if not stream:
         raise MusicError("У трека нет доступного аудиопотока.")
     return stream, info
+
+
+async def prepare_stream(track: Track) -> tuple:
+    """Знаходить джерело й повертає (stream_url, info). Якщо YouTube не віддав звук, пробуємо цю ж назву на SoundCloud."""
+    await resolve_track(track)
+    try:
+        return await get_stream_url(track.stream_page)
+    except MusicError as exc:
+        if track.stream_source != "youtube":
+            raise
+        query = track.search_query.replace(" - Topic", "")
+        try:
+            found = pick_best_match(await search_ytdlp(query, "soundcloud", 5), track.duration)
+        except MusicError:
+            found = None
+        if not found:
+            raise exc
+        log.info("YouTube не віддав звук, беру SoundCloud: %s", found.url)
+        track.stream_source, track.stream_page = "soundcloud", found.url
+        return await get_stream_url(found.url)
 
 
 async def resolve_track(track: Track) -> Track:
@@ -414,10 +509,17 @@ async def search_tracks(query: str, source: str, limit: int = 5) -> list:
         return await search_yandex(query, limit)
     try:
         found = await search_ytdlp(query, source, limit)
-    except MusicError:
+        error = None
+    except MusicError as exc:
         if source != "youtube":
             raise
-        found = []
+        found, error = [], exc
     if not found and source == "youtube":
-        found = await search_ytdlp(query, "soundcloud", limit)
+        # YouTube порожній або заблокував: пробуємо SoundCloud, і лише якщо там теж пусто, показуємо причину
+        try:
+            found = await search_ytdlp(query, "soundcloud", limit)
+        except MusicError:
+            if error:
+                raise error
+            raise
     return found
