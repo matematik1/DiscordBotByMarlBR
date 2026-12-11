@@ -339,9 +339,19 @@ IP хостингів (bot-hosting та ін.) YouTube часто «не пус�
 
 Piped/Invidious-інстанси як запасний шлях не додавав: публічні інстанси нестабільні й самі часто блокуються.
 
+**YouTube: JS-рантайм (помилка «Requested format is not available»)**
+
+Нові версії `yt-dlp` для YouTube потребують зовнішнього JS-рантайму (Deno, Node, Bun) і пакета `yt-dlp-ejs`, інакше YouTube не віддає аудіоформати. На хості без root це лікується двома пакетами з PyPI (обидва вже в `requirements.txt`):
+
+```bash
+pip install -U deno "yt-dlp[default]"
+```
+
+`deno` у PyPI це офіційний Deno у wheel, ставиться без root. Бот сам знаходить рантайм: спершу `deno`/`node`/`bun` у PATH, потім `~/.deno/bin/deno` (офіційний інсталятор `curl -fsSL https://deno.land/install.sh | sh`), потім Python-пакет `deno`. Знайдений шлях передається в yt-dlp. Якщо нічого немає, у консолі буде WARNING, а в чаті підказка з точною командою. Після встановлення перезапусти бота. Якщо одного клієнта YouTube мало, бот по черзі пробує `web+default`, `tv`, `mweb`, `android_vr` і пише в консоль, який спрацював. Додатково можна дозволити yt-dlp докачувати скрипти з GitHub: `YTDLP_REMOTE_COMPONENTS=ejs:github` в `.env` (за замовчуванням вимкнено).
+
 **Важливо для хостингу**
 
-- Потрібен встановлений **ffmpeg** (на PATH) і пакети з `requirements.txt` (`yt-dlp`, `yandex-music`, `PyNaCl` приходить з `disnake[voice]`).
+- Потрібен встановлений **ffmpeg** (на PATH) і пакети з `requirements.txt` (`yt-dlp[default]`, `deno`, `yandex-music`, `PyNaCl` приходить з `disnake[voice]`).
 - YouTube часто змінює захист, тому **`yt-dlp` треба оновлювати** (`pip install -U yt-dlp`), інакше YouTube перестане віддавати звук. SoundCloud стабільніший. На датацентрових IP YouTube інколи просить «підтвердити, що ви не бот»: тоді працюватиме SoundCloud-запасний варіант.
 - Музика й саундпад ділять одне голосове підключення: поки грає музика, `/sound` ввічливо відмовляє, а не перебиває її.
 - Бот виходить з голосового, коли черга закінчилась (`MUSIC_IDLE_LEAVE_SECONDS`) або всі люди вийшли (`MUSIC_ALONE_LEAVE_SECONDS`). Черга зберігається лише в памʼяті: після перезапуску бота вона порожня.

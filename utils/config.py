@@ -341,6 +341,9 @@ YANDEX_MUSIC_TOKEN = os.getenv("YANDEX_MUSIC_TOKEN")        # OAuth-токен �
 # YouTube на IP хостингу часто вимагає «підтвердити, що ви не бот». Рішення: cookies (Netscape cookies.txt) і/або проксі.
 YTDLP_COOKIES_FILE = os.getenv("YTDLP_COOKIES_FILE")        # шлях до cookies.txt
 YTDLP_PROXY = os.getenv("YTDLP_PROXY")                      # наприклад http://user:pass@host:port
+# Нові yt-dlp для YouTube потребують JS-рантайм (deno/node/bun, шукається в PATH сам) і пакет yt-dlp[default].
+# Необовʼязково: дозволити yt-dlp докачувати скрипти розвʼязання з GitHub, наприклад YTDLP_REMOTE_COMPONENTS=ejs:github
+YTDLP_REMOTE_COMPONENTS = [c.strip() for c in os.getenv("YTDLP_REMOTE_COMPONENTS", "").split(",") if c.strip()]
 
 MUSIC_DEFAULT_SOURCE = "youtube"        # де шукати за назвою, якщо джерело не вказано: youtube | soundcloud
 MUSIC_RESOLVE_ORDER = ("youtube", "soundcloud")   # де шукати стрім для треків Spotify/Яндекс (з переходом далі при збої)
