@@ -1,0 +1,331 @@
+"""Запуск: python -m unittest tests.test_music  (мережа і голосове не потрібні; плеєр тестується з підміною)."""
+import asyncio
+import io
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+from PIL import Image
+
+from utils.music import sources
+from utils.music.queue import LOOP_OFF, LOOP_QUEUE, LOOP_TRACK, MusicQueue, Track, format_duration
+from utils.music.render import render_now_playing
+from utils.music.sources import MusicError, parse_query
+
+SP_ID = "4uLU6hMCjMI75M1A2tKUQC"
+
+
+class ParseQueryTest(unittest.TestCase):
+    def test_plain_search_uses_default_source(self):
+        q = parse_query("daft punk one more time", "youtube")
+        self.assertEqual((q.kind, q.value, q.source), ("search", "daft punk one more time", "youtube"))
+
+    def test_prefix_selects_source(self):
+        self.assertEqual(parse_query("sc: lofi beats").source, "soundcloud")
+        self.assertEqual(parse_query("SP:Numb").source, "spotify")
+        self.assertEqual(parse_query("ym: Кино - Группа крови").value, "Кино - Группа крови")
+
+    def test_unknown_prefix_is_just_text(self):
+        q = parse_query("re: zero ost", "youtube")
+        self.assertEqual((q.kind, q.value), ("search", "re: zero ost"))
+
+    def test_spotify_links(self):
+        for text in (f"https://open.spotify.com/track/{SP_ID}?si=abc", f"https://open.spotify.com/intl-ru/track/{SP_ID}",
+                     f"spotify:track:{SP_ID}"):
+            q = parse_query(text)
+            self.assertEqual((q.kind, q.value), ("spotify_track", SP_ID), text)
+        self.assertEqual(parse_query(f"https://open.spotify.com/playlist/{SP_ID}").kind, "spotify_playlist")
+        self.assertEqual(parse_query(f"<https://open.spotify.com/album/{SP_ID}>").kind, "spotify_album")
+
+    def test_yandex_links(self):
+        q = parse_query("https://music.yandex.ru/album/123/track/456")
+        self.assertEqual((q.kind, q.value), ("yandex_track", "456:123"))
+        self.assertEqual(parse_query("https://music.yandex.ru/album/123").kind, "yandex_album")
+        q = parse_query("https://music.yandex.ru/users/some.user/playlists/1000?utm=1")
+        self.assertEqual((q.kind, q.value, q.extra), ("yandex_playlist", "1000", "some.user"))
+        with self.assertRaises(MusicError):
+            parse_query("https://music.yandex.ru/artist/5")
+
+    def test_youtube_soundcloud_links(self):
+        self.assertEqual(parse_query("https://youtu.be/dQw4w9WgXcQ").source, "youtube")
+        self.assertEqual(parse_query("https://www.youtube.com/playlist?list=PL123").kind, "web")
+        self.assertEqual(parse_query("https://soundcloud.com/artist/track").source, "soundcloud")
+
+    def test_foreign_and_empty_rejected(self):
+        for bad in ("https://evil.example/file.mp3", "http://169.254.169.254/latest", "", "   "):
+            with self.assertRaises(MusicError, msg=bad):
+                parse_query(bad)
+
+
+class QueueTest(unittest.TestCase):
+    def setUp(self):
+        self.q = MusicQueue(max_size=5)
+        self.t = [Track(title=f"t{i}", duration=60) for i in range(4)]
+
+    def test_add_and_advance(self):
+        self.assertEqual(self.q.add(self.t[0]), 1)
+        self.assertEqual(self.q.add(self.t[1]), 2)
+        self.assertEqual(self.q.advance().title, "t0")
+        self.assertEqual(self.q.advance().title, "t1")
+        self.assertIsNone(self.q.advance())
+        self.assertIsNone(self.q.current)
+
+    def test_size_limit(self):
+        self.assertEqual(self.q.add_many([Track(title=str(i)) for i in range(9)]), 5)
+        self.assertEqual(self.q.add(Track(title="x")), 0)
+
+    def test_loop_track_and_manual_skip(self):
+        self.q.add_many(self.t[:2])
+        self.q.advance()
+        self.q.loop = LOOP_TRACK
+        self.assertEqual(self.q.advance().title, "t0")          # природний кінець: повтор
+        self.assertEqual(self.q.advance(skipped=True).title, "t1")   # ручний пропуск ігнорує повтор
+
+    def test_loop_queue_cycles(self):
+        self.q.add_many(self.t[:2])
+        self.q.loop = LOOP_QUEUE
+        seen = [self.q.advance().title for _ in range(5)]
+        self.assertEqual(seen, ["t0", "t1", "t0", "t1", "t0"])
+
+    def test_remove_move_shuffle_clear(self):
+        self.q.add_many(self.t)
+        self.assertEqual(self.q.remove(2).title, "t1")
+        self.assertIsNone(self.q.remove(9))
+        self.q.move(3, 1)
+        self.assertEqual([t.title for t in self.q.items], ["t3", "t0", "t2"])
+        before = sorted(t.title for t in self.q.items)
+        self.q.shuffle()
+        self.assertEqual(sorted(t.title for t in self.q.items), before)
+        self.assertEqual(self.q.clear(), 3)
+
+    def test_cycle_loop_and_pages(self):
+        self.assertEqual([self.q.cycle_loop() for _ in range(3)], [LOOP_TRACK, LOOP_QUEUE, LOOP_OFF])
+        big = MusicQueue(max_size=100)
+        big.add_many([Track(title=str(i)) for i in range(25)])
+        items, first, pages = big.page(2)
+        self.assertEqual((len(items), first, pages), (5, 21, 3))
+        self.assertEqual(big.page(99)[1], 21)   # сторінка обрізається
+
+    def test_format_duration(self):
+        self.assertEqual(format_duration(None), "—")
+        self.assertEqual(format_duration(65), "1:05")
+        self.assertEqual(format_duration(3725), "1:02:05")
+
+
+class ConvertTest(unittest.TestCase):
+    def test_track_from_entry(self):
+        t = sources.track_from_entry({"title": " Song ", "id": "abc", "duration": 200.0, "uploader": "Chan",
+                                      "thumbnails": [{"url": "https://i/1"}, {"url": "https://i/2"}]}, "youtube")
+        self.assertEqual((t.title, t.artist, t.duration, t.thumbnail), ("Song", "Chan", 200, "https://i/2"))
+        self.assertEqual(t.url, "https://www.youtube.com/watch?v=abc")
+
+    def test_live_and_too_long_skipped(self):
+        self.assertIsNone(sources.track_from_entry({"title": "x", "id": "1", "is_live": True}, "youtube"))
+        self.assertIsNone(sources.track_from_entry({"title": "x", "id": "1", "duration": 99999}, "youtube"))
+        self.assertIsNone(sources.track_from_entry({"title": "no url"}, "soundcloud"))
+
+    def test_pick_best_match_by_duration(self):
+        a, b, c = (Track(title=n, duration=d) for n, d in (("live", 500), ("studio", 214), ("remix", 300)))
+        self.assertIs(sources.pick_best_match([a, b, c], 210), b)
+        self.assertIs(sources.pick_best_match([a, c], 100), a)      # нічого схожого: перший
+        self.assertIs(sources.pick_best_match([a, b], None), a)
+        self.assertIsNone(sources.pick_best_match([], 100))
+
+    def test_spotify_items_playlist_album_and_local(self):
+        raw = {"type": "track", "name": "Numb", "duration_ms": 187000, "artists": [{"name": "Linkin Park"}, {"name": "X"}],
+               "album": {"images": [{"url": "https://i.scdn.co/a"}]}, "external_urls": {"spotify": "https://open.spotify.com/track/1"}}
+        items = [{"track": raw}, {"track": {"is_local": True, "name": "local"}}, {"track": None}, {"item": raw}, raw]
+        out = sources._spotify_items(items)
+        self.assertEqual(len(out), 3)
+        self.assertEqual((out[0].title, out[0].artist, out[0].duration, out[0].source), ("Numb", "Linkin Park, X", 187, "spotify"))
+        self.assertEqual(out[0].search_query, "Linkin Park, X - Numb")
+        self.assertTrue(out[0].needs_resolve)
+
+    def test_yandex_track(self):
+        obj = SimpleNamespace(id=456, title="Группа крови", version="remaster", available=True, duration_ms=283000,
+                              artists=[SimpleNamespace(name="Кино")], cover_uri="avatars.yandex.net/get-music/1/%%",
+                              albums=[SimpleNamespace(id=123)])
+        t = sources.yandex_track(obj)
+        self.assertEqual((t.title, t.artist, t.duration), ("Группа крови (remaster)", "Кино", 283))
+        self.assertEqual(t.thumbnail, "https://avatars.yandex.net/get-music/1/400x400")
+        self.assertEqual(t.url, "https://music.yandex.ru/album/123/track/456")
+        self.assertIsNone(sources.yandex_track(SimpleNamespace(title="n/a", available=False)))
+
+
+class ResolveTest(unittest.IsolatedAsyncioTestCase):
+    async def test_resolve_falls_back_to_second_source(self):
+        track = Track(title="Numb", artist="Linkin Park", duration=187, source="spotify", url="https://open.spotify.com/track/1")
+        calls = []
+
+        async def fake_search(query, source, limit=5):
+            calls.append(source)
+            if source == "youtube":
+                raise MusicError("youtube down")
+            return [Track(title="Numb", duration=186, url="https://soundcloud.com/lp/numb", source="soundcloud")]
+
+        with mock.patch.object(sources, "search_ytdlp", fake_search):
+            await sources.resolve_track(track)
+        self.assertEqual(calls, ["youtube", "soundcloud"])
+        self.assertEqual((track.stream_source, track.stream_page), ("soundcloud", "https://soundcloud.com/lp/numb"))
+        self.assertEqual(track.url, "https://open.spotify.com/track/1")   # посилання для показу не затирається
+
+    async def test_resolve_fails_when_nothing_found(self):
+        async def empty(query, source, limit=5):
+            return []
+        with mock.patch.object(sources, "search_ytdlp", empty), self.assertRaises(MusicError):
+            await sources.resolve_track(Track(title="zzz", source="yandex"))
+
+    async def test_spotify_without_keys_gives_hint(self):
+        with mock.patch.object(sources, "SPOTIFY_CLIENT_ID", None), self.assertRaises(MusicError) as cm:
+            await sources.load_spotify("track", SP_ID)
+        self.assertIn("SPOTIFY_CLIENT_ID", str(cm.exception))
+
+
+class RenderTest(unittest.TestCase):
+    def test_card_without_and_with_cover(self):
+        track = Track(title="Очень длинное название трека " * 4, artist="Артист", duration=215, source="spotify", requester_name="Matem")
+        track.stream_source = "youtube"
+        for cover in (None, b"not an image"):
+            img = Image.open(io.BytesIO(render_now_playing(track, cover, queue_len=3)))
+            self.assertEqual(img.size, (920, 300))
+        buf = io.BytesIO()
+        Image.new("RGB", (64, 64), (10, 120, 200)).save(buf, "PNG")
+        self.assertEqual(Image.open(io.BytesIO(render_now_playing(track, buf.getvalue()))).size, (920, 300))
+
+
+try:
+    import disnake  # noqa: F401
+    HAS_DISNAKE = True
+except ImportError:
+    HAS_DISNAKE = False
+
+
+class FakeVC:
+    """Підміна голосового клієнта: play() запамʼятовує after, finish() імітує кінець треку."""
+
+    def __init__(self):
+        self.after, self.playing, self.paused, self.source = None, False, False, None
+        self.channel = SimpleNamespace(members=[])
+
+    def is_connected(self): return True
+    def is_playing(self): return self.playing and not self.paused
+    def is_paused(self): return self.paused
+
+    def play(self, source, after=None):
+        self.after, self.playing, self.source = after, True, source
+
+    def stop(self):
+        self.playing = False
+
+    def pause(self): self.paused = True
+    def resume(self): self.paused = False
+
+    def finish(self):
+        self.playing = False
+        self.after(None)
+
+
+class FakeVolume:
+    def __init__(self, src, volume=1.0):
+        self.src, self.volume = src, volume
+
+
+@unittest.skipUnless(HAS_DISNAKE, "потрібен disnake")
+class PlayerTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        from utils.music import player as pl
+        self.pl = pl
+        self.vc = FakeVC()
+        guild = SimpleNamespace(id=777, voice_client=self.vc)
+        bot = SimpleNamespace(loop=asyncio.get_running_loop())
+        self.player = pl.GuildPlayer(bot, guild, SimpleNamespace(send=mock.AsyncMock()))
+        self.player.send_panel = mock.AsyncMock()
+        self.player._close_panel = mock.AsyncMock()
+        self.played = []
+
+        async def fake_resolve(track):
+            track.stream_source, track.stream_page = "youtube", track.url or "https://y/x"
+            return track
+
+        async def fake_stream(page):
+            self.played.append(page)
+            if "bad" in page:
+                raise MusicError("битий")
+            return "https://stream/" + page.rsplit("/", 1)[-1], {"duration": 100}
+
+        patches = [mock.patch.object(pl, "resolve_track", fake_resolve), mock.patch.object(pl, "get_stream_url", fake_stream),
+                   mock.patch.object(pl.disnake, "FFmpegPCMAudio", lambda url, **kw: SimpleNamespace(url=url)),
+                   mock.patch.object(pl.disnake, "PCMVolumeTransformer", FakeVolume)]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(lambda: pl._PLAYERS.pop(777, None))
+
+    async def settle(self):
+        for _ in range(5):
+            await asyncio.sleep(0)
+
+    def tracks(self, *names):
+        return [Track(title=n, url=f"https://y/{n}") for n in names]
+
+    async def test_plays_queue_in_order_and_finishes(self):
+        self.assertEqual(await self.player.enqueue(self.tracks("a", "b")), 0)
+        await self.settle()
+        self.assertEqual(self.player.queue.current.title, "a")
+        self.assertTrue(self.pl.music_active(777))
+        self.vc.finish()
+        await self.settle()
+        self.assertEqual(self.player.queue.current.title, "b")
+        self.vc.finish()
+        await self.settle()
+        self.assertIsNone(self.player.queue.current)
+        self.assertFalse(self.pl.music_active(777))
+        self.player._close_panel.assert_awaited()
+        self.player.cancel_leave()
+
+    async def test_second_enqueue_does_not_skip_first(self):
+        await self.player.enqueue(self.tracks("a"))
+        self.assertEqual(await self.player.enqueue(self.tracks("b")), 1)   # другий запит стає в чергу, а не перебиває перший
+        await self.settle()
+        self.assertEqual(self.player.queue.current.title, "a")
+        self.assertEqual([t.title for t in self.player.queue.items], ["b"])
+
+    async def test_skip_ignores_stale_after_callback(self):
+        await self.player.enqueue(self.tracks("a", "b", "c"))
+        await self.settle()
+        old_after = self.vc.after
+        await self.player.skip()
+        self.assertEqual(self.player.queue.current.title, "b")
+        old_after(None)    # запізнілий колбек зі старого треку не має пропускати b
+        await self.settle()
+        self.assertEqual(self.player.queue.current.title, "b")
+
+    async def test_broken_track_is_skipped(self):
+        await self.player.enqueue(self.tracks("bad1", "ok"))
+        await self.settle()
+        self.assertEqual(self.player.queue.current.title, "ok")
+
+    async def test_pause_resume_volume_and_stop(self):
+        await self.player.enqueue(self.tracks("a"))
+        await self.settle()
+        self.assertTrue(self.player.pause())
+        self.assertTrue(self.player.is_paused)
+        self.assertTrue(self.player.resume())
+        self.assertEqual(self.player.set_volume(5), 1.0)
+        self.assertEqual(self.player.set_volume(-1), 0.0)
+        self.vc.disconnect = mock.AsyncMock()
+        await self.player.destroy()
+        self.vc.disconnect.assert_awaited()
+        self.assertIsNone(self.pl.get_player(777))
+
+    async def test_embed_has_core_fields(self):
+        await self.player.enqueue(self.tracks("a", "b"))
+        await self.settle()
+        data = self.player.build_embed().to_dict()
+        names = [f["name"] for f in data["fields"]]
+        self.assertIn("🔊 Громкость", names)
+        self.assertIn("Далее: b", data["footer"]["text"])
+
+
+if __name__ == "__main__":
+    unittest.main()
