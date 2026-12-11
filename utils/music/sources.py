@@ -262,6 +262,7 @@ def _spotify_items(page_items: list, fallback_image: Optional[str] = None) -> li
 
 async def load_spotify(kind: str, ident: str) -> tuple:
     """(назва колекції, треки) для track/album/playlist."""
+    require_service("spotify")
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20)) as session:
         if kind == "track":
             data = await _spotify_get(session, f"tracks/{ident}")
@@ -327,8 +328,7 @@ def yandex_track(obj) -> Optional[Track]:
 
 
 async def _yandex_client():
-    if not yandex_enabled():
-        raise MusicError("Яндекс Музыка не настроена: добавьте YANDEX_MUSIC_TOKEN в .env.")
+    require_service("yandex")
     try:
         from yandex_music import ClientAsync
     except ImportError as exc:
@@ -378,9 +378,18 @@ async def search_yandex(query: str, limit: int = 5) -> list:
 # ---------------------------------------------------------------------------
 # Головна точка входу: запит користувача -> (назва колекції або None, список треків)
 # ---------------------------------------------------------------------------
+def require_service(service: str) -> None:
+    """Сервіс без ключів у .env вимкнений: кидаємо коротку помилку ще до будь-яких запитів у мережу."""
+    if service == "spotify" and not spotify_enabled():
+        raise MusicError("Spotify не настроен: добавьте SPOTIFY_CLIENT_ID и SPOTIFY_CLIENT_SECRET в .env.")
+    if service == "yandex" and not yandex_enabled():
+        raise MusicError("Яндекс Музыка не настроена: добавьте YANDEX_MUSIC_TOKEN в .env.")
+
+
 async def resolve_query(text: str, default_source: str = MUSIC_DEFAULT_SOURCE) -> tuple:
     """Для /music play: посилання дає трек або плейлист, назва дає найкращий результат пошуку."""
     q = parse_query(text, default_source)
+    require_service(q.source)
     if q.kind == "web":
         tracks = await load_web_url(q.value, q.source)
         return (None if len(tracks) == 1 else "Плейлист"), tracks
@@ -398,6 +407,7 @@ async def resolve_query(text: str, default_source: str = MUSIC_DEFAULT_SOURCE) -
 
 async def search_tracks(query: str, source: str, limit: int = 5) -> list:
     """Пошук за назвою у вказаному сервісі. Для youtube при збої пробуємо SoundCloud."""
+    require_service(source)
     if source == "spotify":
         return await search_spotify(query, limit)
     if source == "yandex":

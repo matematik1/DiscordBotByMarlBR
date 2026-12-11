@@ -181,6 +181,42 @@ class ResolveTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("SPOTIFY_CLIENT_ID", str(cm.exception))
 
 
+class DisabledServicesTest(unittest.IsolatedAsyncioTestCase):
+    """Без ключів у .env Spotify/Яндекс не роблять жодних запитів, YouTube/SoundCloud працюють."""
+
+    async def test_yandex_without_token_makes_no_calls(self):
+        with mock.patch.object(sources, "YANDEX_MUSIC_TOKEN", None), \
+                mock.patch.object(sources, "search_ytdlp") as yt, mock.patch.object(sources, "_run") as run:
+            for text in ("ym: Кино", "https://music.yandex.ru/album/1/track/2", "https://music.yandex.ru/album/1"):
+                with self.assertRaises(MusicError) as cm:
+                    await sources.resolve_query(text)
+                self.assertIn("Яндекс Музыка не настроена", str(cm.exception))
+            with self.assertRaises(MusicError):
+                await sources.search_tracks("x", "yandex")
+            yt.assert_not_called()
+            run.assert_not_called()
+
+    async def test_spotify_without_keys_makes_no_calls(self):
+        with mock.patch.object(sources, "SPOTIFY_CLIENT_ID", None), mock.patch.object(sources, "search_ytdlp") as yt, \
+                mock.patch.object(sources.aiohttp, "ClientSession") as sess:
+            for text in (f"https://open.spotify.com/playlist/{SP_ID}", "sp: Numb"):
+                with self.assertRaises(MusicError) as cm:
+                    await sources.resolve_query(text)
+                self.assertIn("Spotify не настроен", str(cm.exception))
+            yt.assert_not_called()
+            sess.assert_not_called()
+
+    async def test_youtube_soundcloud_work_without_any_keys(self):
+        async def fake(query, source, limit=5):
+            return [Track(title="ok", url="https://x/ok", source=source)]
+        with mock.patch.object(sources, "SPOTIFY_CLIENT_ID", None), mock.patch.object(sources, "YANDEX_MUSIC_TOKEN", None), \
+                mock.patch.object(sources, "search_ytdlp", fake):
+            _, tracks = await sources.resolve_query("sc: lofi")
+            self.assertEqual(tracks[0].source, "soundcloud")
+            _, tracks = await sources.resolve_query("lofi")
+            self.assertEqual(tracks[0].source, "youtube")
+
+
 class RenderTest(unittest.TestCase):
     def test_card_without_and_with_cover(self):
         track = Track(title="Очень длинное название трека " * 4, artist="Артист", duration=215, source="spotify", requester_name="Matem")
