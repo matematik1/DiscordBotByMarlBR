@@ -3,6 +3,7 @@ python-dotenv>=1.0
 aiohttp>=3.9
 Pillow>=10.0
 tzdata
-yt-dlp
+yt-dlp                    # звук з YouTube/SoundCloud; оновлюйте: pip install -U yt-dlp
+yandex-music>=2.2         # Яндекс Музика (потрібен YANDEX_MUSIC_TOKEN)
 
 # FFmpeg must also be installed separately and available on PATH for voice playback.

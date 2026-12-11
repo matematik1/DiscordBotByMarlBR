@@ -1,0 +1,423 @@
+"""Розбір запитів і пошук треків: YouTube/SoundCloud через yt-dlp, Spotify через Web API, Яндекс Музика через yandex-music.
+
+Spotify і Яндекс не віддають аудіо напряму, тому з них беремо лише метадані (назва, виконавець, тривалість),
+а сам стрім шукаємо на YouTube/SoundCloud прямо перед відтворенням (див. resolve_track).
+Файл не імпортує disnake, щоб логіку можна було тестувати окремо.
+"""
+import asyncio
+import re
+import time
+from dataclasses import dataclass
+from typing import Optional
+from urllib.parse import urlparse
+
+import aiohttp
+
+from utils.config import (
+    MUSIC_DEFAULT_SOURCE, MUSIC_MAX_PLAYLIST_TRACKS, MUSIC_MAX_TRACK_SECONDS, MUSIC_RESOLVE_ORDER,
+    SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, YANDEX_MUSIC_TOKEN,
+)
+from .queue import Track
+
+SOURCE_LABELS = {"youtube": "YouTube", "soundcloud": "SoundCloud", "spotify": "Spotify", "yandex": "Яндекс Музыка"}
+SOURCE_EMOJI = {"youtube": "▶️", "soundcloud": "☁️", "spotify": "🟢", "yandex": "🟡"}
+# Префікси для вибору джерела пошуку: `sc: lofi`, `sp: daft punk`
+PREFIXES = {"yt": "youtube", "youtube": "youtube", "sc": "soundcloud", "soundcloud": "soundcloud",
+            "sp": "spotify", "spotify": "spotify", "ym": "yandex", "yandex": "yandex"}
+
+YT_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"}
+SC_HOSTS = {"soundcloud.com", "www.soundcloud.com", "m.soundcloud.com", "on.soundcloud.com"}
+
+_SPOTIFY_URL = re.compile(r"open\.spotify\.com/(?:intl-[a-z]{2,3}(?:-[a-z]+)?/)?(track|album|playlist)/([A-Za-z0-9]{22})")
+_SPOTIFY_URI = re.compile(r"^spotify:(track|album|playlist):([A-Za-z0-9]{22})$")
+_YANDEX_TRACK = re.compile(r"music\.yandex\.[a-z]+/album/(\d+)/track/(\d+)")
+_YANDEX_TRACK_SHORT = re.compile(r"music\.yandex\.[a-z]+/track/(\d+)")
+_YANDEX_ALBUM = re.compile(r"music\.yandex\.[a-z]+/album/(\d+)(?:[/?#]|$)")
+_YANDEX_USER_PL = re.compile(r"music\.yandex\.[a-z]+/users/([^/]+)/playlists/(\d+)")
+
+
+class MusicError(Exception):
+    """Помилка з готовим текстом для користувача (російською)."""
+
+
+@dataclass
+class ParsedQuery:
+    kind: str                  # search | web | spotify_track/album/playlist | yandex_track/album/playlist
+    value: str                 # текст пошуку, URL або id
+    source: str = ""           # джерело пошуку або сервіс посилання
+    extra: str = ""            # другий id (користувач плейлиста Яндекса)
+
+
+def parse_query(text: str, default_source: str = MUSIC_DEFAULT_SOURCE) -> ParsedQuery:
+    """Визначає, що ввів користувач: посилання на сервіс, пошук із префіксом (`sc: назва`) або просто назву."""
+    text = (text or "").strip().strip("<>")
+    if not text:
+        raise MusicError("Напишите название трека или вставьте ссылку.")
+
+    m = _SPOTIFY_URL.search(text) or _SPOTIFY_URI.match(text)
+    if m:
+        return ParsedQuery(f"spotify_{m.group(1)}", m.group(2), "spotify")
+
+    if "music.yandex." in text:
+        m = _YANDEX_TRACK.search(text)
+        if m:
+            return ParsedQuery("yandex_track", f"{m.group(2)}:{m.group(1)}", "yandex")
+        m = _YANDEX_TRACK_SHORT.search(text)
+        if m:
+            return ParsedQuery("yandex_track", m.group(1), "yandex")
+        m = _YANDEX_ALBUM.search(text)
+        if m:
+            return ParsedQuery("yandex_album", m.group(1), "yandex")
+        m = _YANDEX_USER_PL.search(text)
+        if m:
+            return ParsedQuery("yandex_playlist", m.group(2), "yandex", extra=m.group(1))
+        raise MusicError("Не удалось разобрать ссылку Яндекс Музыки. Поддерживаются треки, альбомы и плейлисты.")
+
+    if re.match(r"^https?://", text, re.I):
+        host = (urlparse(text).hostname or "").lower()
+        if host in YT_HOSTS:
+            return ParsedQuery("web", text, "youtube")
+        if host in SC_HOSTS:
+            return ParsedQuery("web", text, "soundcloud")
+        raise MusicError("Ссылки поддерживаются только на YouTube, SoundCloud, Spotify и Яндекс Музыку. Остальное ищите по названию.")
+
+    m = re.match(r"^([a-z]{2,10})\s*:\s*(.+)$", text, re.I | re.S)
+    if m and m.group(1).lower() in PREFIXES:
+        return ParsedQuery("search", m.group(2).strip(), PREFIXES[m.group(1).lower()])
+    return ParsedQuery("search", text, default_source)
+
+
+def _entry_url(entry: dict, source: str) -> Optional[str]:
+    url = entry.get("webpage_url") or entry.get("url")
+    if url and url.startswith("http"):
+        return url
+    if source == "youtube" and entry.get("id"):
+        return f"https://www.youtube.com/watch?v={entry['id']}"
+    return None
+
+
+def track_from_entry(entry: dict, source: str) -> Optional[Track]:
+    """Перетворює запис yt-dlp на Track. Повертає None для недоступних, стрімів і надто довгих відео."""
+    if not entry or entry.get("is_live"):
+        return None
+    url = _entry_url(entry, source)
+    if not url:
+        return None
+    duration = entry.get("duration")
+    duration = int(duration) if isinstance(duration, (int, float)) else None
+    if duration and duration > MUSIC_MAX_TRACK_SECONDS:
+        return None
+    thumb = entry.get("thumbnail")
+    if not thumb and entry.get("thumbnails"):
+        thumb = entry["thumbnails"][-1].get("url")
+    artist = entry.get("artist") or entry.get("uploader") or entry.get("channel") or ""
+    return Track(title=(entry.get("title") or "Без названия").strip(), artist=str(artist).strip(),
+                 duration=duration, url=url, source=source, thumbnail=thumb)
+
+
+def pick_best_match(candidates: list, duration: Optional[int]) -> Optional[Track]:
+    """З результатів пошуку обирає трек, найближчий за тривалістю до оригіналу (інакше перший)."""
+    if not candidates:
+        return None
+    if not duration:
+        return candidates[0]
+    close = [c for c in candidates if c.duration and abs(c.duration - duration) <= max(10, duration * 0.15)]
+    return close[0] if close else candidates[0]
+
+
+# ---------------------------------------------------------------------------
+# yt-dlp (YouTube / SoundCloud)
+# ---------------------------------------------------------------------------
+def _ytdl(**opts):
+    import yt_dlp   # імпорт тут, щоб тести й імпорт модуля не залежали від наявності yt-dlp
+    base = {"quiet": True, "no_warnings": True, "skip_download": True, "socket_timeout": 15, "retries": 2}
+    base.update(opts)
+    return yt_dlp.YoutubeDL(base)
+
+
+def _extract(target: str, **opts) -> dict:
+    with _ytdl(**opts) as ydl:
+        return ydl.extract_info(target, download=False) or {}
+
+
+async def _run(fn, *args, **kwargs):
+    return await asyncio.to_thread(fn, *args, **kwargs)
+
+
+async def search_ytdlp(query: str, source: str, limit: int = 5) -> list:
+    """Пошук за назвою на YouTube (ytsearch) або SoundCloud (scsearch)."""
+    prefix = "scsearch" if source == "soundcloud" else "ytsearch"
+    try:
+        info = await _run(_extract, f"{prefix}{limit}:{query}", extract_flat=True)
+    except Exception as exc:   # yt-dlp кидає DownloadError різних видів; користувачу показуємо загальний текст
+        raise MusicError(f"Поиск на {SOURCE_LABELS[source]} не удался. Попробуйте другой источник.") from exc
+    tracks = [track_from_entry(e, source) for e in (info.get("entries") or [])]
+    return [t for t in tracks if t]
+
+
+async def load_web_url(url: str, source: str) -> list:
+    """Одиночний трек або плейлист за посиланням YouTube/SoundCloud."""
+    is_playlist = ("list=" in url and "/watch" not in url) or "/sets/" in url or "/playlist" in url
+    try:
+        info = await _run(_extract, url, extract_flat="in_playlist", noplaylist=not is_playlist,
+                          playlistend=MUSIC_MAX_PLAYLIST_TRACKS)
+    except Exception as exc:
+        raise MusicError("Не удалось открыть ссылку: она приватная, недоступна или сервис не ответил.") from exc
+    entries = info.get("entries") if info.get("_type") == "playlist" else [info]
+    tracks = [track_from_entry(e, source) for e in (entries or [])[:MUSIC_MAX_PLAYLIST_TRACKS]]
+    tracks = [t for t in tracks if t]
+    if not tracks:
+        raise MusicError("По ссылке нет доступных треков (стримы и видео длиннее 3 часов пропускаются).")
+    return tracks
+
+
+async def get_stream_url(page_url: str) -> tuple:
+    """Свіжий прямий URL аудіо (посилання живуть недовго, тому беремо перед самим відтворенням) і метадані."""
+    try:
+        info = await _run(_extract, page_url, format="bestaudio/best", noplaylist=True)
+    except Exception as exc:
+        raise MusicError("Не удалось получить звук этого трека.") from exc
+    if info.get("_type") == "playlist" and info.get("entries"):
+        info = info["entries"][0]
+    stream = info.get("url")
+    if not stream:
+        raise MusicError("У трека нет доступного аудиопотока.")
+    return stream, info
+
+
+async def resolve_track(track: Track) -> Track:
+    """Для треків Spotify/Яндекс шукає стрім на YouTube/SoundCloud. Повертає трек з url і stream_source."""
+    if track.url and not track.needs_resolve:
+        track.stream_source = track.source
+        track.stream_page = track.url
+        return track
+    last_error: Optional[Exception] = None
+    for source in MUSIC_RESOLVE_ORDER:
+        try:
+            found = pick_best_match(await search_ytdlp(track.search_query, source, limit=5), track.duration)
+        except MusicError as exc:
+            last_error = exc
+            continue
+        if found:
+            track.stream_source = source
+            track.stream_page = found.url   # track.url лишається посиланням Spotify/Яндекс для показу
+            return track
+    raise MusicError(f"Не нашёл «{track.search_query}» на YouTube и SoundCloud.") from last_error
+
+
+# ---------------------------------------------------------------------------
+# Spotify Web API (client credentials: лише публічні дані, ключ безкоштовний)
+# ---------------------------------------------------------------------------
+_spotify_token = {"value": None, "expires": 0.0}
+
+
+def spotify_enabled() -> bool:
+    return bool(SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET)
+
+
+async def _spotify_get(session: aiohttp.ClientSession, path: str, params: Optional[dict] = None) -> dict:
+    if not spotify_enabled():
+        raise MusicError("Spotify не настроен: добавьте SPOTIFY_CLIENT_ID и SPOTIFY_CLIENT_SECRET в .env.")
+    if time.time() >= _spotify_token["expires"]:
+        async with session.post("https://accounts.spotify.com/api/token", data={"grant_type": "client_credentials"},
+                                auth=aiohttp.BasicAuth(SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET)) as resp:
+            if resp.status != 200:
+                raise MusicError("Spotify отклонил ключи. Проверьте SPOTIFY_CLIENT_ID и SPOTIFY_CLIENT_SECRET.")
+            data = await resp.json()
+        _spotify_token.update(value=data["access_token"], expires=time.time() + data.get("expires_in", 3600) - 60)
+    url = path if path.startswith("http") else f"https://api.spotify.com/v1/{path}"
+    async with session.get(url, params=params, headers={"Authorization": f"Bearer {_spotify_token['value']}"}) as resp:
+        if resp.status == 404:
+            raise MusicError("Spotify не нашёл эту ссылку (возможно, плейлист приватный).")
+        if resp.status == 429:
+            raise MusicError("Spotify просит подождать (лимит запросов). Попробуйте через минуту.")
+        if resp.status != 200:
+            raise MusicError(f"Spotify вернул ошибку {resp.status}.")
+        return await resp.json()
+
+
+def spotify_track(item: dict, fallback_image: Optional[str] = None) -> Optional[Track]:
+    """Трек із відповіді Spotify. Пропускає локальні файли та порожні елементи."""
+    if not item or item.get("is_local") or not item.get("name") or item.get("type") not in (None, "track"):
+        return None
+    images = (item.get("album") or {}).get("images") or []
+    thumb = images[0]["url"] if images else fallback_image
+    artists = ", ".join(a["name"] for a in item.get("artists", []) if a.get("name"))
+    url = (item.get("external_urls") or {}).get("spotify")
+    ms = item.get("duration_ms")
+    return Track(title=item["name"], artist=artists, duration=round(ms / 1000) if ms else None,
+                 url=url, source="spotify", thumbnail=thumb)
+
+
+def _spotify_items(page_items: list, fallback_image: Optional[str] = None) -> list:
+    out = []
+    for it in page_items:
+        # Плейлисти віддають {"track": {...}} (нова схема може називати поле "item"), альбоми віддають трек одразу
+        inner = it.get("track") if "track" in it else it.get("item", it)
+        t = spotify_track(inner, fallback_image)
+        if t:
+            out.append(t)
+    return out
+
+
+async def load_spotify(kind: str, ident: str) -> tuple:
+    """(назва колекції, треки) для track/album/playlist."""
+    require_service("spotify")
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20)) as session:
+        if kind == "track":
+            data = await _spotify_get(session, f"tracks/{ident}")
+            t = spotify_track(data)
+            if not t:
+                raise MusicError("Этот трек Spotify недоступен.")
+            return t.title, [t]
+        if kind == "album":
+            meta = await _spotify_get(session, f"albums/{ident}")
+            cover = (meta.get("images") or [{}])[0].get("url")
+            items = meta.get("tracks", {}).get("items", [])
+            nxt = meta.get("tracks", {}).get("next")
+            name = meta.get("name", "Альбом")
+            artists = ", ".join(a["name"] for a in meta.get("artists", []))
+            tracks = _spotify_items(items, cover)
+            for t in tracks:
+                t.artist = t.artist or artists
+        else:
+            meta = await _spotify_get(session, f"playlists/{ident}", {"fields": "name,images,tracks(items,next)"})
+            cover = (meta.get("images") or [{}])[0].get("url")
+            items = meta.get("tracks", {}).get("items", [])
+            nxt = meta.get("tracks", {}).get("next")
+            name = meta.get("name", "Плейлист")
+            tracks = _spotify_items(items, cover)
+        while nxt and len(tracks) < MUSIC_MAX_PLAYLIST_TRACKS:
+            page = await _spotify_get(session, nxt)
+            tracks += _spotify_items(page.get("items", []), cover)
+            nxt = page.get("next")
+    if not tracks:
+        raise MusicError("В этой коллекции Spotify нет доступных треков.")
+    return name, tracks[:MUSIC_MAX_PLAYLIST_TRACKS]
+
+
+async def search_spotify(query: str, limit: int = 5) -> list:
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20)) as session:
+        data = await _spotify_get(session, "search", {"q": query, "type": "track", "limit": limit})
+    return _spotify_items(data.get("tracks", {}).get("items", []))
+
+
+# ---------------------------------------------------------------------------
+# Яндекс Музика (бібліотека yandex-music, потрібен OAuth-токен)
+# ---------------------------------------------------------------------------
+def yandex_enabled() -> bool:
+    return bool(YANDEX_MUSIC_TOKEN)
+
+
+def yandex_track(obj) -> Optional[Track]:
+    """Трек із обʼєкта yandex-music (читаємо атрибути обережно: частина полів буває порожньою)."""
+    if obj is None or not getattr(obj, "title", None) or getattr(obj, "available", True) is False:
+        return None
+    artists = ", ".join(a.name for a in (getattr(obj, "artists", None) or []) if getattr(a, "name", None))
+    ms = getattr(obj, "duration_ms", None)
+    cover = getattr(obj, "cover_uri", None)
+    thumb = f"https://{cover.replace('%%', '400x400')}" if cover else None
+    tid = getattr(obj, "id", None)
+    albums = getattr(obj, "albums", None) or []
+    url = f"https://music.yandex.ru/album/{albums[0].id}/track/{tid}" if albums and tid else None
+    title = obj.title
+    if getattr(obj, "version", None):
+        title = f"{title} ({obj.version})"
+    return Track(title=title, artist=artists, duration=round(ms / 1000) if ms else None,
+                 url=url, source="yandex", thumbnail=thumb)
+
+
+async def _yandex_client():
+    require_service("yandex")
+    try:
+        from yandex_music import ClientAsync
+    except ImportError as exc:
+        raise MusicError("Не установлена библиотека yandex-music (pip install yandex-music).") from exc
+    try:
+        return await ClientAsync(YANDEX_MUSIC_TOKEN).init()
+    except Exception as exc:
+        raise MusicError("Яндекс Музыка отклонила токен. Проверьте YANDEX_MUSIC_TOKEN.") from exc
+
+
+async def load_yandex(kind: str, value: str, extra: str = "") -> tuple:
+    client = await _yandex_client()
+    try:
+        if kind == "track":
+            found = await client.tracks([value])
+            tracks = [t for t in (yandex_track(x) for x in found) if t]
+            name = tracks[0].title if tracks else "Трек"
+        elif kind == "album":
+            album = await client.albums_with_tracks(value)
+            name = album.title
+            tracks = [t for v in (album.volumes or []) for t in (yandex_track(x) for x in v)]
+        else:
+            playlist = await client.users_playlists(int(value), extra)
+            name = playlist.title
+            short = await playlist.fetch_tracks_async()
+            tracks = [t for t in (yandex_track(getattr(s, "track", None)) for s in short) if t]
+    except MusicError:
+        raise
+    except Exception as exc:
+        raise MusicError("Не удалось загрузить это из Яндекс Музыки (приватное или удалено).") from exc
+    tracks = [t for t in tracks if t][:MUSIC_MAX_PLAYLIST_TRACKS]
+    if not tracks:
+        raise MusicError("В этой коллекции Яндекс Музыки нет доступных треков.")
+    return name, tracks
+
+
+async def search_yandex(query: str, limit: int = 5) -> list:
+    client = await _yandex_client()
+    try:
+        res = await client.search(query, type_="track")
+    except Exception as exc:
+        raise MusicError("Поиск в Яндекс Музыке не удался.") from exc
+    found = (res.tracks.results if res and res.tracks else [])[:limit]
+    return [t for t in (yandex_track(x) for x in found) if t]
+
+
+# ---------------------------------------------------------------------------
+# Головна точка входу: запит користувача -> (назва колекції або None, список треків)
+# ---------------------------------------------------------------------------
+def require_service(service: str) -> None:
+    """Сервіс без ключів у .env вимкнений: кидаємо коротку помилку ще до будь-яких запитів у мережу."""
+    if service == "spotify" and not spotify_enabled():
+        raise MusicError("Spotify не настроен: добавьте SPOTIFY_CLIENT_ID и SPOTIFY_CLIENT_SECRET в .env.")
+    if service == "yandex" and not yandex_enabled():
+        raise MusicError("Яндекс Музыка не настроена: добавьте YANDEX_MUSIC_TOKEN в .env.")
+
+
+async def resolve_query(text: str, default_source: str = MUSIC_DEFAULT_SOURCE) -> tuple:
+    """Для /music play: посилання дає трек або плейлист, назва дає найкращий результат пошуку."""
+    q = parse_query(text, default_source)
+    require_service(q.source)
+    if q.kind == "web":
+        tracks = await load_web_url(q.value, q.source)
+        return (None if len(tracks) == 1 else "Плейлист"), tracks
+    if q.kind.startswith("spotify_"):
+        name, tracks = await load_spotify(q.kind.split("_", 1)[1], q.value)
+        return (None if q.kind == "spotify_track" else name), tracks
+    if q.kind.startswith("yandex_"):
+        name, tracks = await load_yandex(q.kind.split("_", 1)[1], q.value, q.extra)
+        return (None if q.kind == "yandex_track" else name), tracks
+    results = await search_tracks(q.value, q.source, limit=3)
+    if not results:
+        raise MusicError(f"По запросу «{q.value}» ничего не найдено.")
+    return None, results[:1]
+
+
+async def search_tracks(query: str, source: str, limit: int = 5) -> list:
+    """Пошук за назвою у вказаному сервісі. Для youtube при збої пробуємо SoundCloud."""
+    require_service(source)
+    if source == "spotify":
+        return await search_spotify(query, limit)
+    if source == "yandex":
+        return await search_yandex(query, limit)
+    try:
+        found = await search_ytdlp(query, source, limit)
+    except MusicError:
+        if source != "youtube":
+            raise
+        found = []
+    if not found and source == "youtube":
+        found = await search_ytdlp(query, "soundcloud", limit)
+    return found

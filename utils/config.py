@@ -330,3 +330,27 @@ PROFILE_ACH = {
     "balance": 100000,               # монет на балансі
     "daily_streak": (7, 30),         # днів поспіль щоденної картки
 }
+
+# ---------------------------------------------------------------------------
+# Музика (/music, !music): пошук і програвання з YouTube, SoundCloud, Spotify, Яндекс Музики
+# ---------------------------------------------------------------------------
+# Ключі беруться зі змінних оточення (.env). Без них YouTube/SoundCloud працюють, а Spotify/Яндекс вимкнені.
+SPOTIFY_CLIENT_ID = os.getenv("SPOTIFY_CLIENT_ID")          # https://developer.spotify.com/dashboard (безкоштовно)
+SPOTIFY_CLIENT_SECRET = os.getenv("SPOTIFY_CLIENT_SECRET")
+YANDEX_MUSIC_TOKEN = os.getenv("YANDEX_MUSIC_TOKEN")        # OAuth-токен акаунта Яндекс Музики
+
+MUSIC_DEFAULT_SOURCE = "youtube"        # де шукати за назвою, якщо джерело не вказано: youtube | soundcloud
+MUSIC_RESOLVE_ORDER = ("youtube", "soundcloud")   # де шукати стрім для треків Spotify/Яндекс (з переходом далі при збої)
+MUSIC_SEARCH_LIMIT = 5                  # скільки результатів з кожного джерела показує /music search
+MUSIC_MAX_QUEUE = 200                   # максимум треків у черзі сервера
+MUSIC_MAX_PLAYLIST_TRACKS = 100         # скільки треків беремо з одного плейлиста
+MUSIC_MAX_TRACK_SECONDS = 3 * 3600      # довші треки (стріми, 10-годинні відео) відхиляються
+MUSIC_DEFAULT_VOLUME = 0.5              # стартова гучність (0.0 - 1.0)
+MUSIC_IDLE_LEAVE_SECONDS = 180          # через скільки секунд порожньої черги бот виходить з голосового
+MUSIC_ALONE_LEAVE_SECONDS = 60          # через скільки секунд після виходу всіх людей бот виходить сам
+MUSIC_EMBED_COLOR = (29, 185, 84)
+MUSIC_FFMPEG_OPTIONS = {
+    # reconnect рятує від обривів стріму, -vn відкидає відео
+    "before_options": "-nostdin -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5",
+    "options": "-vn",
+}
