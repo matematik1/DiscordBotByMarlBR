@@ -10,6 +10,7 @@ import disnake
 from utils.config import DUEL_MAX_BET, DUEL_MIN_BET, DUEL_TOP_LIMIT
 from utils.jsonstore import read_json, update_json
 from utils.economy.currency import fmt_money
+from utils.profile.stats import record_duel
 from utils.storage import add_user_money, get_user_money, try_spend_money
 
 STATS_FILE = os.path.join("data", "duel_stats.json")
@@ -35,6 +36,7 @@ def record_result(winner, loser, bet: int) -> None:
         l["losses"] += 1
         w["coins_won"] += bet
         l["coins_lost"] += bet
+    record_duel(winner.id, loser.id)   # серії перемог для профілю (/me)
 
 
 def get_stats(user_id: int) -> dict:
