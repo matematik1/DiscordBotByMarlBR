@@ -71,6 +71,7 @@ EXTENSIONS = [
     "utils.economy.economy_cog",
     "utils.cards.cards_cog",
     "utils.wheel.wheel_cog",
+    "utils.quests.quests_cog",
     "utils.daily.daily_cog",
     "utils.profile.profile_cog",
     "utils.webhook.webhook_cog",

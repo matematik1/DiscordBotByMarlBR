@@ -191,6 +191,8 @@ async def open_pack(member: disnake.Member, premium: bool = False) -> CardReply:
         reply = await _grant(member, roll_pack(member.id, CARD_PACK_SIZE, premium),
                              "Результаты открытия премиум-пака" if premium else "Результаты открытия пака")
         reply.premium = premium
+        from utils.quests.core import safe_record  # тижневі квести: пак відкрито
+        safe_record(member.id, "pack_open", 1, member.display_name)
         record_pack_opened(member.id)   # лічильник для профілю й досягнень
         return reply
     except Exception:
