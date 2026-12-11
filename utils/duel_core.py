@@ -77,11 +77,20 @@ def validate_bet(bet: int) -> str | None:
     return None
 
 
+def can_challenge_bot(author, opponent, bot_user) -> bool:
+    """Тестова дуель: лише адмін може викликати самого бота (він приймає автоматично)."""
+    perms = getattr(author, "guild_permissions", None)
+    return bool(opponent.bot and bot_user is not None and opponent.id == bot_user.id
+                and perms is not None and perms.administrator)
+
+
 def check_balances(a, b, bet: int) -> str | None:
     """Перевіряє, що в обох вистачає монет (на момент виклику)."""
     if bet <= 0:
         return None
     for m in (a, b):
+        if m.bot:
+            continue  # у бота балансу немає (тестова дуель)
         if get_user_money(m.id).get("money", 0) < bet:
             return f"❌ У {m.mention} не хватает монет для ставки {fmt_money(bet)}."
     return None
@@ -91,22 +100,34 @@ def escrow(a, b, bet: int) -> str | None:
     """Знімає ставки з обох. Якщо в когось не вийшло, повертає вже зняте й дає текст помилки."""
     if bet <= 0:
         return None
-    if not try_spend_money(a.id, bet, a.display_name):
-        return f"❌ У {a.mention} не хватает монет для ставки {fmt_money(bet)}."
-    if not try_spend_money(b.id, bet, b.display_name):
-        add_user_money(a.id, bet, a.display_name)
-        return f"❌ У {b.mention} не хватает монет для ставки {fmt_money(bet)}."
+    spent = []
+    for m in (a, b):
+        if m.bot:
+            continue
+        if not try_spend_money(m.id, bet, m.display_name):
+            for done in spent:  # повертаємо вже зняте
+                add_user_money(done.id, bet, done.display_name)
+            return f"❌ У {m.mention} не хватает монет для ставки {fmt_money(bet)}."
+        spent.append(m)
     return None
 
 
 def refund(a, b, bet: int) -> None:
-    if bet > 0:
-        add_user_money(a.id, bet, a.display_name)
-        add_user_money(b.id, bet, b.display_name)
+    for m in (a, b):
+        if bet > 0 and not m.bot:
+            add_user_money(m.id, bet, m.display_name)
 
 
 def settle(winner, loser, bet: int) -> None:
-    """Виплачує банк переможцю (ставки вже зняті в escrow) і записує статистику."""
+    """Виплачує банк переможцю (ставки вже зняті в escrow) і записує статистику.
+
+    Тестова дуель із ботом: монети не створюються (переможець-людина лише повертає свою ставку),
+    у рейтинг такі дуелі не потрапляють.
+    """
+    if winner.bot or loser.bot:
+        if bet > 0 and not winner.bot:
+            add_user_money(winner.id, bet, winner.display_name)
+        return
     if bet > 0:
         add_user_money(winner.id, bet * 2, winner.display_name)
     record_result(winner, loser, bet)
@@ -116,7 +137,10 @@ def bet_text(bet: int) -> str:
     return f"💰 Ставка: **{fmt_money(bet)}** с каждого, банк **{fmt_money(bet * 2)}**" if bet > 0 else "Без ставки"
 
 
-def payout_text(bet: int) -> str:
+def payout_text(bet: int, vs_bot: bool = False) -> str:
+    if vs_bot:
+        return "\n🧪 Тестовая дуэль с ботом: в рейтинг не идёт" + (
+            f", победитель лишь возвращает ставку **{fmt_money(bet)}**" if bet > 0 else "")
     return f"\n💰 Победитель забирает банк: **{fmt_money(bet * 2)}**" if bet > 0 else ""
 
 

@@ -8,7 +8,8 @@ async def handle_roulette(inter: disnake.ApplicationCommandInteraction, opponent
         await inter.response.send_message("❌ You cannot play Russian Roulette against yourself!", ephemeral=True)
         return
 
-    if opponent.bot:
+    vs_bot = opponent.bot
+    if vs_bot and not duel_core.can_challenge_bot(inter.author, opponent, inter.bot.user):
         await inter.response.send_message("❌ You cannot challenge bots!", ephemeral=True)
         return
 
@@ -31,11 +32,15 @@ async def handle_roulette(inter: disnake.ApplicationCommandInteraction, opponent
     embed.set_thumbnail(url=inter.author.display_avatar.url)
     embed.set_footer(text="Challenge expires in 45 seconds.")
 
-    await inter.response.send_message(content=opponent.mention, embed=embed, view=invite_view)
+    if vs_bot:
+        await inter.response.send_message(content=opponent.mention, embed=embed)
+    else:
+        await inter.response.send_message(content=opponent.mention, embed=embed, view=invite_view)
 
-    timed_out = await invite_view.wait()
-    if timed_out or not invite_view.accepted:
-        return
+    if not vs_bot:  # бот у тестовій дуелі приймає виклик автоматично
+        timed_out = await invite_view.wait()
+        if timed_out or not invite_view.accepted:
+            return
 
     # Ставки знімаємо в момент прийняття: перевіряємо баланс ще раз
     err = duel_core.escrow(inter.author, opponent, bet)

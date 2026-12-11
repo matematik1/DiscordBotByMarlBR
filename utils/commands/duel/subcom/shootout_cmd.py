@@ -10,7 +10,8 @@ async def handle_shootout(ctx: commands.Context, opponent: disnake.Member, bet: 
         await ctx.send("❌ You cannot duel yourself!")
         return
 
-    if opponent.bot:
+    vs_bot = opponent.bot
+    if vs_bot and not duel_core.can_challenge_bot(ctx.author, opponent, ctx.bot.user):
         await ctx.send("❌ You cannot duel bots!")
         return
 
@@ -32,11 +33,15 @@ async def handle_shootout(ctx: commands.Context, opponent: disnake.Member, bet: 
     embed.set_thumbnail(url=ctx.author.display_avatar.url)
     embed.set_footer(text="Challenge expires in 45 seconds.")
 
-    msg = await ctx.send(content=opponent.mention, embed=embed, view=invite_view)
+    if vs_bot:
+        msg = await ctx.send(content=opponent.mention, embed=embed)
+    else:
+        msg = await ctx.send(content=opponent.mention, embed=embed, view=invite_view)
 
-    timed_out = await invite_view.wait()
-    if timed_out or not invite_view.accepted:
-        return
+    if not vs_bot:  # бот у тестовій дуелі приймає виклик автоматично
+        timed_out = await invite_view.wait()
+        if timed_out or not invite_view.accepted:
+            return
 
     # Ставки знімаємо в момент прийняття: перевіряємо баланс ще раз
     err = duel_core.escrow(ctx.author, opponent, bet)
@@ -64,7 +69,7 @@ async def handle_shootout(ctx: commands.Context, opponent: disnake.Member, bet: 
             f"**{winner.mention}** drew faster and hit the mark!\n\n"
             f"🏆 **Winner:** {winner.mention}\n"
             f"💀 **Fallen:** {loser.mention}"
-            + duel_core.payout_text(bet)
+            + duel_core.payout_text(bet, vs_bot)
         ),
         color=disnake.Color.green()
     )
