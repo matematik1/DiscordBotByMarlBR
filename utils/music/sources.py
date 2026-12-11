@@ -39,6 +39,18 @@ _YANDEX_USER_PL = re.compile(r"music\.yandex\.[a-z]+/users/([^/]+)/playlists/(\d
 
 
 log = logging.getLogger("music")
+# cookies.txt поруч із main.py підхоплюється автоматично, якщо YTDLP_COOKIES_FILE не задано
+DEFAULT_COOKIES_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "cookies.txt")
+
+
+def cookies_path() -> Optional[str]:
+    """Файл cookies для yt-dlp: YTDLP_COOKIES_FILE, інакше cookies.txt у корені проєкту. None, якщо файла немає."""
+    if YTDLP_COOKIES_FILE:
+        if os.path.isfile(YTDLP_COOKIES_FILE):
+            return YTDLP_COOKIES_FILE
+        log.warning("YTDLP_COOKIES_FILE вказано, але файла немає: %s", YTDLP_COOKIES_FILE)
+        return None
+    return DEFAULT_COOKIES_FILE if os.path.isfile(DEFAULT_COOKIES_FILE) else None
 
 
 class MusicError(Exception):
@@ -171,11 +183,9 @@ def _ytdl(**opts):
     import yt_dlp   # імпорт тут, щоб тести й імпорт модуля не залежали від наявності yt-dlp
     base = {"quiet": True, "no_warnings": True, "skip_download": True, "socket_timeout": 15, "retries": 2,
             "logger": _QuietLogger()}
-    if YTDLP_COOKIES_FILE:
-        if os.path.isfile(YTDLP_COOKIES_FILE):
-            base["cookiefile"] = YTDLP_COOKIES_FILE
-        else:
-            log.warning("YTDLP_COOKIES_FILE вказано, але файла немає: %s", YTDLP_COOKIES_FILE)
+    cookies = cookies_path()
+    if cookies:
+        base["cookiefile"] = cookies
     if YTDLP_PROXY:
         base["proxy"] = YTDLP_PROXY
     base.update(opts)

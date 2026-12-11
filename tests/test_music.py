@@ -231,10 +231,24 @@ class BlockedSourcesTest(unittest.IsolatedAsyncioTestCase):
                 mock.patch.object(sources, "YTDLP_COOKIES_FILE", f.name), mock.patch.object(sources, "YTDLP_PROXY", "http://p:1"):
             opts = sources._ytdl().params
             self.assertEqual((opts["cookiefile"], opts["proxy"]), (f.name, "http://p:1"))
-        with mock.patch.object(sources, "YTDLP_COOKIES_FILE", "/нема/cookies.txt"), mock.patch.object(sources, "YTDLP_PROXY", None):
+        with mock.patch.object(sources, "YTDLP_COOKIES_FILE", "/нема/cookies.txt"), mock.patch.object(sources, "YTDLP_PROXY", None), \
+                mock.patch.object(sources, "DEFAULT_COOKIES_FILE", "/нема/root.txt"):
             opts = sources._ytdl().params
             self.assertNotIn("cookiefile", opts)
             self.assertNotIn("proxy", opts)
+
+    def test_cookies_txt_in_project_root_is_picked_up_automatically(self):
+        import os
+        import tempfile
+        self.assertEqual(os.path.basename(sources.DEFAULT_COOKIES_FILE), "cookies.txt")
+        self.assertTrue(os.path.isfile(os.path.join(os.path.dirname(sources.DEFAULT_COOKIES_FILE), "main.py")))   # корінь = поруч із main.py
+        with tempfile.NamedTemporaryFile(suffix=".txt") as root, tempfile.NamedTemporaryFile(suffix=".txt") as custom:
+            with mock.patch.object(sources, "YTDLP_COOKIES_FILE", None), mock.patch.object(sources, "DEFAULT_COOKIES_FILE", root.name):
+                self.assertEqual(sources._ytdl().params["cookiefile"], root.name)
+            with mock.patch.object(sources, "YTDLP_COOKIES_FILE", custom.name), mock.patch.object(sources, "DEFAULT_COOKIES_FILE", root.name):
+                self.assertEqual(sources._ytdl().params["cookiefile"], custom.name)   # явна змінна має пріоритет
+        with mock.patch.object(sources, "YTDLP_COOKIES_FILE", None), mock.patch.object(sources, "DEFAULT_COOKIES_FILE", "/нема/c.txt"):
+            self.assertNotIn("cookiefile", sources._ytdl().params)
 
     async def test_blocked_message_is_clear_and_short(self):
         def boom(*a, **k):
