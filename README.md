@@ -135,6 +135,28 @@ VERIFIED_DISCOUNT_PERCENT = 10
 
 Налаштування: `CARD_PACK_PRICE`, `CARD_PACK_SIZE`, `CARD_DAILY_COUNT`, `CARD_RARITY_WEIGHTS`, `CARD_SELL_PRICES` у `utils/config.py`. Колекції зберігаються в `data/cards.json`.
 
+## 💾 Сховище JSON (`utils/jsonstore.py`)
+Усі дані бота лежать у `data/*.json`. Щоб файл не пошкодився (збій посеред запису, дві зміни одночасно), **завжди читайте й пишіть JSON тільки через `utils/jsonstore.py`**, а не через `open()` + `json.load/dump`:
+
+```python
+from utils.jsonstore import read_json, update_json
+
+# Прочитати. Якщо файлу ще немає, повертається default.
+scores = read_json("data/mygame.json", default={})
+
+# Змінити й зберегти: усередині with файл заблокований,
+# а збереження відбувається саме при виході з with.
+with update_json("data/mygame.json", default={}) as data:
+    data["wins"] = data.get("wins", 0) + 1
+```
+
+- Запис атомарний: спочатку тимчасовий файл, потім заміна, тож обрізаного файлу не буде.
+- Перед кожною заміною попередня версія зберігається в `<файл>.bak`. Якщо основний файл зіпсовано, бот бере `.bak`, а зіпсований переіменовує в `<файл>.corrupt-<час>` (нічого не стирається).
+- Якщо всередині `with update_json(...)` сталася помилка, зміни не зберігаються.
+- Не ставте `await` усередині `with update_json(...)`: спочатку підготуйте дані, потім коротко змініть файл.
+- Читання, зміна й списання грошей мають бути в одному `with` (наприклад, перевірити баланс і списати). Для монет і XP використовуйте готові `add_user_money`, `try_spend_money`, `add_user_exp` з `utils/storage.py`.
+- Тести: `python -m unittest tests.test_jsonstore`.
+
 ## 🏗️ Структура проєкту
 
 ```
@@ -144,6 +166,7 @@ VERIFIED_DISCOUNT_PERCENT = 10
 ├── utils/
 │   ├── config.py                # ID ролей/каналів, економіка, магазин, нагороди DLE
 │   ├── storage.py               # JSON-сховище (data/): користувачі, XP, гроші
+│   ├── jsonstore.py             # Безпечне читання/запис JSON (атомарно, з копією .bak)
 │   ├── commands/                # Префіксні команди (!dota, !rank, !sound, !dle ...)
 │   ├── slash_commands/          # Слеш-команди (/dota, /rank, /duel, /dle ...)
 │   ├── economy/                 # Баланс, топ, магазин, купівля ролей та опитувань
