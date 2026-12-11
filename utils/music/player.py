@@ -145,6 +145,7 @@ class GuildPlayer:
                 return
             except MusicError as exc:
                 failed = True
+                log.warning("Пропускаю %r (%s): %s", track.title, track.source, exc)
                 await self._notify(f"⚠️ Пропускаю **{track.title}**: {exc}")
             except Exception:
                 failed = True

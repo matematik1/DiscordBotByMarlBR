@@ -68,6 +68,13 @@ def blocked_text(source: str) -> str:
             "либо запуск бота с домашнего ПК.")
 
 
+def fail_reason(exc: BaseException) -> str:
+    """Коротка справжня причина збою для логу (перший рядок без «ERROR: » і ANSI-кодів)."""
+    text = re.sub(r"\x1b\[[0-9;]*m", "", str(exc)).strip()
+    line = (text.splitlines() or [repr(exc)])[0]
+    return f"{type(exc).__name__}: {line[:300]}"
+
+
 def is_blocked(exc: BaseException) -> bool:
     text = str(exc).lower()
     return ("not a bot" in text or "sign in to confirm" in text or "403" in text and "forbidden" in text
@@ -207,6 +214,7 @@ async def search_ytdlp(query: str, source: str, limit: int = 5) -> list:
     try:
         info = await _run(_extract, f"{prefix}{limit}:{query}", extract_flat=True)
     except Exception as exc:   # yt-dlp кидає DownloadError різних видів; користувачу показуємо загальний текст
+        log.warning("Пошук %s по «%s» не вдався: %s", source, query, fail_reason(exc))
         if is_blocked(exc):
             raise SourceBlocked(blocked_text(source)) from exc
         raise MusicError(f"Поиск на {SOURCE_LABELS[source]} не удался. Попробуйте другой источник.") from exc
@@ -221,9 +229,16 @@ async def load_web_url(url: str, source: str) -> list:
         info = await _run(_extract, url, extract_flat="in_playlist", noplaylist=not is_playlist,
                           playlistend=MUSIC_MAX_PLAYLIST_TRACKS)
     except Exception as exc:
+        log.warning("Посилання %s (%s) не відкрилось: %s", url, source, fail_reason(exc))
         if is_blocked(exc):
             raise SourceBlocked(blocked_text(source)) from exc
-        raise MusicError("Не удалось открыть ссылку: она приватная, недоступна или сервис не ответил.") from exc
+        reason = str(exc).lower()
+        if "private" in reason:
+            raise MusicError("Это приватное видео или плейлист: бот не может его открыть.") from exc
+        if "unavailable" in reason or "not available" in reason or "404" in reason or "does not exist" in reason:
+            raise MusicError("Видео или плейлист недоступен (удалён, закрыт или недоступен в регионе бота).") from exc
+        raise MusicError(f"Не удалось открыть ссылку ({SOURCE_LABELS[source]}): сервис не ответил или вернул ошибку. "
+                         "Подробности в консоли бота.") from exc
     entries = info.get("entries") if info.get("_type") == "playlist" else [info]
     tracks = [track_from_entry(e, source) for e in (entries or [])[:MUSIC_MAX_PLAYLIST_TRACKS]]
     tracks = [t for t in tracks if t]
@@ -249,8 +264,9 @@ async def get_stream_url(page_url: str) -> tuple:
                 err = exc2
         if info is None:
             if is_blocked(err):
+                log.warning("Стрім %s (%s) заблоковано: %s", page_url, source, fail_reason(err))
                 raise SourceBlocked(blocked_text(source)) from err
-            log.info("Не вдалось отримати стрім %s: %s", page_url, (str(err).splitlines() or [""])[0][:200])
+            log.warning("Не вдалось отримати стрім %s (%s): %s", page_url, source, fail_reason(err))
             raise MusicError("Не удалось получить звук этого трека.") from err
     if info.get("_type") == "playlist" and info.get("entries"):
         info = info["entries"][0]
@@ -291,6 +307,7 @@ async def resolve_track(track: Track) -> Track:
         try:
             found = pick_best_match(await search_ytdlp(track.search_query, source, limit=5), track.duration)
         except MusicError as exc:
+            log.warning("Не знайшов «%s» на %s: %s", track.search_query, source, exc)
             last_error = exc
             continue
         if found:
@@ -310,25 +327,41 @@ def spotify_enabled() -> bool:
     return bool(SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET)
 
 
+SPOTIFY_FORBIDDEN_TEXT = ("Spotify не даёт доступ к этому плейлисту через публичный ключ. Работают только обычные "
+                          "публичные плейлисты, альбомы и треки: плейлисты, созданные самим Spotify (Made for You, "
+                          "Daily Mix, редакционные), и приватные недоступны.")
+
+
 async def _spotify_get(session: aiohttp.ClientSession, path: str, params: Optional[dict] = None) -> dict:
-    if not spotify_enabled():
-        raise MusicError("Spotify не настроен: добавьте SPOTIFY_CLIENT_ID и SPOTIFY_CLIENT_SECRET в .env.")
-    if time.time() >= _spotify_token["expires"]:
-        async with session.post("https://accounts.spotify.com/api/token", data={"grant_type": "client_credentials"},
-                                auth=aiohttp.BasicAuth(SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET)) as resp:
-            if resp.status != 200:
-                raise MusicError("Spotify отклонил ключи. Проверьте SPOTIFY_CLIENT_ID и SPOTIFY_CLIENT_SECRET.")
-            data = await resp.json()
-        _spotify_token.update(value=data["access_token"], expires=time.time() + data.get("expires_in", 3600) - 60)
-    url = path if path.startswith("http") else f"https://api.spotify.com/v1/{path}"
-    async with session.get(url, params=params, headers={"Authorization": f"Bearer {_spotify_token['value']}"}) as resp:
-        if resp.status == 404:
-            raise MusicError("Spotify не нашёл эту ссылку (возможно, плейлист приватный).")
-        if resp.status == 429:
-            raise MusicError("Spotify просит подождать (лимит запросов). Попробуйте через минуту.")
-        if resp.status != 200:
-            raise MusicError(f"Spotify вернул ошибку {resp.status}.")
-        return await resp.json()
+    require_service("spotify")
+    try:
+        if time.time() >= _spotify_token["expires"]:
+            async with session.post("https://accounts.spotify.com/api/token", data={"grant_type": "client_credentials"},
+                                    auth=aiohttp.BasicAuth(SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET)) as resp:
+                if resp.status != 200:
+                    log.warning("Spotify token: HTTP %s %s", resp.status, (await resp.text())[:200])
+                    raise MusicError("Spotify отклонил ключи. Проверьте SPOTIFY_CLIENT_ID и SPOTIFY_CLIENT_SECRET.")
+                data = await resp.json()
+            _spotify_token.update(value=data["access_token"], expires=time.time() + data.get("expires_in", 3600) - 60)
+        url = path if path.startswith("http") else f"https://api.spotify.com/v1/{path}"
+        async with session.get(url, params=params, headers={"Authorization": f"Bearer {_spotify_token['value']}"}) as resp:
+            if resp.status == 200:
+                return await resp.json()
+            body = (await resp.text())[:300]
+            log.warning("Spotify %s: HTTP %s %s", path, resp.status, body)
+            if resp.status == 401:
+                _spotify_token["expires"] = 0   # токен протух: наступний запит отримає новий
+                raise MusicError("Spotify отклонил токен. Попробуйте ещё раз; если повторяется, проверьте ключи.")
+            if resp.status == 403:
+                raise MusicError(SPOTIFY_FORBIDDEN_TEXT)
+            if resp.status == 404:
+                raise MusicError("Spotify не нашёл эту ссылку: она удалена или приватная. " + SPOTIFY_FORBIDDEN_TEXT)
+            if resp.status == 429:
+                raise MusicError("Spotify просит подождать (лимит запросов). Попробуйте через минуту.")
+            raise MusicError(f"Spotify вернул ошибку {resp.status}. Подробности в консоли бота.")
+    except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+        log.warning("Spotify: помилка мережі: %s", fail_reason(exc))
+        raise MusicError("Не удалось связаться со Spotify (нет сети или сервис не ответил).") from exc
 
 
 def spotify_track(item: dict, fallback_image: Optional[str] = None) -> Optional[Track]:
@@ -453,6 +486,7 @@ async def load_yandex(kind: str, value: str, extra: str = "") -> tuple:
     except MusicError:
         raise
     except Exception as exc:
+        log.warning("Яндекс Музика (%s %s): %s", kind, value, fail_reason(exc))
         raise MusicError("Не удалось загрузить это из Яндекс Музыки (приватное или удалено).") from exc
     tracks = [t for t in tracks if t][:MUSIC_MAX_PLAYLIST_TRACKS]
     if not tracks:
