@@ -65,6 +65,18 @@ SECTIONS: dict[str, dict] = {
                 "Префикс тоже работает: `!cards open`, `!cards daily`, `!cards list`, `!cards auction`… "
                 "Обмен, продажа foil и автоподсказки удобнее через `/cards`."),
     },
+    "wheel": {
+        "emoji": "🎡", "title": "Колесо фортуны",
+        "blurb": "Бесплатный приз раз в сутки",
+        "intro": "Раз в сутки (обновление в полночь по Киеву) можно бесплатно крутить колесо: монеты, XP или пак карточек.",
+        "fields": [
+            ("🎡 Колесо", [
+                ("/wheel spin", "крутить колесо (`!wheel`)"),
+                ("/wheel info", "призы и шансы (`!wheel info`)"),
+            ]),
+        ],
+        "tip": "Выигранные паки лежат в запасе, откройте их через `/cards open`.",
+    },
     "economy": {
         "emoji": "💰", "title": "Экономика и магазин",
         "blurb": "Баланс, переводы, магазин, DLE",
@@ -184,12 +196,12 @@ SECTIONS: dict[str, dict] = {
 }
 
 # Порядок розділів у меню
-SECTION_ORDER = ["cards", "economy", "exp", "dota", "play", "duel", "sound", "adm"]
+SECTION_ORDER = ["cards", "wheel", "economy", "exp", "dota", "play", "duel", "sound", "adm"]
 
 # Аліаси для `!help <розділ>`
 SECTION_ALIASES = {
     "card": "cards", "pack": "cards", "packs": "cards", "auction": "cards", "карточки": "cards", "карты": "cards",
-    "shop": "economy", "balance": "economy", "bal": "economy", "pay": "economy", "dle": "economy", "магазин": "economy",
+    "wheel": "wheel", "fortune": "wheel", "колесо": "wheel", "shop": "economy", "balance": "economy", "bal": "economy", "pay": "economy", "dle": "economy", "магазин": "economy",
     "rank": "exp", "top": "exp", "lvl": "exp", "xp": "exp", "опыт": "exp",
     "d": "dota", "p": "play", "party": "play", "du": "duel", "s": "sound", "a": "adm", "admin": "adm",
 }

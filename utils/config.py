@@ -115,6 +115,26 @@ AUCTION_MIN_STEP_PERCENT = 5   # мінімальний крок ставки, %
 AUCTION_MIN_RARITY = "mythic"   # виставляти можна цю рідкість і вище
 AUCTION_MAX_PER_USER = 3           # скільки активних лотів одночасно
 
+# ---------------------------------------------------------------------------
+# Колесо фортуни: одне безкоштовне обертання на добу (за київським часом)
+# ---------------------------------------------------------------------------
+# Призи й шанси. weight = вага (шанс у відсотках = weight / сума ваг), тому сума ваг не обовʼязково 100.
+# kind: "coins" (amount монет), "xp" (amount досвіду), "pack" (amount паків; pack = "standard" або "premium",
+# пак іде в запас, відкривається через /cards open). Можна додавати й видаляти рядки: GIF-анімація універсальна.
+WHEEL_PRIZES = [
+    {"kind": "coins", "amount": 100,  "weight": 28},
+    {"kind": "coins", "amount": 250,  "weight": 20},
+    {"kind": "coins", "amount": 600,  "weight": 7},
+    {"kind": "coins", "amount": 2000, "weight": 1.5},     # джекпот
+    {"kind": "xp",    "amount": 150,  "weight": 20},
+    {"kind": "xp",    "amount": 500,  "weight": 9},
+    {"kind": "pack",  "amount": 1, "pack": "standard", "weight": 12},
+    {"kind": "pack",  "amount": 1, "pack": "premium",  "weight": 2.5},
+]
+WHEEL_ANIMATION = os.path.join("assets", "wheel", "spin.gif")   # універсальна анімація (tools/blender/wheel_spin.py)
+WHEEL_EMBED_COLOR = (230, 160, 30)    # колір смужки embed на етапі GIF
+WHEEL_ANIMATION_MAX_MB = 8            # якщо GIF більший, бот покаже одразу результат
+
 # Дуелі: ставки в монетах (0 = дуель без ставки). Переможець забирає весь банк (обидві ставки).
 DUEL_MIN_BET = 10
 DUEL_MAX_BET = 10000
