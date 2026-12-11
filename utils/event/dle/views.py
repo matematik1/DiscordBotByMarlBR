@@ -9,6 +9,7 @@ from disnake.ui import View
 from utils.economy.currency import fmt_money
 from utils.event.exp_sustem.helpers import check_level_up
 from utils.storage import add_user_exp, add_user_money, update_user_exp_and_lvl
+from utils.profile.stats import record_dle_solved
 from . import storage
 from .game import HEROES_BY_ID, calc_reward, compare_heroes, ensure_daily_hero, find_hero
 
@@ -78,6 +79,7 @@ class DLEGuessModal(disnake.ui.Modal):
             storage.mark_solved(user_id, reward)
             from utils.quests.core import safe_record  # тижневі квести: DLE вгадано
             safe_record(user_id, "dle_win", 1, inter.author.display_name)
+            record_dle_solved(user_id, attempts)   # для профілю (/me)
 
             # Нараховуємо XP і одразу перераховуємо рівень (як у голосовій активності)
             exp_data = add_user_exp(user_id, reward_xp, username=inter.author.display_name)

@@ -19,6 +19,7 @@ from utils.event.dle.storage import current_date
 from utils.storage import add_user_money, try_spend_money
 from . import storage
 from .rewards import advance_streak, check_collection_rewards, describe_reward, next_streak_reward
+from utils.profile.stats import record_pack_opened
 from .rolls import active_event, featured_hero, roll_pack
 from .data import (
     ATTRIBUTE_RU, CARDS, CARDS_BY_RARITY, RARITIES, RARITY_COLOR, RARITY_EMOJI, RARITY_RU,
@@ -192,6 +193,7 @@ async def open_pack(member: disnake.Member, premium: bool = False) -> CardReply:
         reply.premium = premium
         from utils.quests.core import safe_record  # тижневі квести: пак відкрито
         safe_record(member.id, "pack_open", 1, member.display_name)
+        record_pack_opened(member.id)   # лічильник для профілю й досягнень
         return reply
     except Exception:
         # Якщо щось зламалося до видачі карток, повертаємо пак або гроші
