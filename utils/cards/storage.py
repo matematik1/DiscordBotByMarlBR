@@ -13,8 +13,9 @@
     }
 }
 """
-import json
 import os
+
+from utils.jsonstore import read_json, write_json
 
 from .data import CARDS
 
@@ -22,21 +23,12 @@ CARDS_FILE = os.path.join("data", "cards.json")
 
 
 def _load() -> dict:
-    os.makedirs("data", exist_ok=True)
-    if not os.path.exists(CARDS_FILE):
-        return {}
-    try:
-        with open(CARDS_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
-    except (OSError, json.JSONDecodeError):
-        return {}
+    data = read_json(CARDS_FILE, default={})
+    return data if isinstance(data, dict) else {}
 
 
 def _save(data: dict) -> None:
-    os.makedirs("data", exist_ok=True)
-    with open(CARDS_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=4, ensure_ascii=False)
+    write_json(CARDS_FILE, data)
 
 
 def get_collection(user_id: int) -> dict[int, int]:

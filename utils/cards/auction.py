@@ -9,7 +9,6 @@
 }
 Картка на час лота забирається в продавця, ставка списується одразу, а попередня ставка повертається.
 """
-import json
 import os
 import time
 
@@ -18,6 +17,7 @@ from utils.config import (
     AUCTION_MIN_STEP_PERCENT,
 )
 from utils.economy.currency import fmt_money
+from utils.jsonstore import read_json, write_json
 from utils.storage import add_user_money, try_spend_money
 from . import storage
 from .data import CARDS, RARITY_EMOJI, RARITY_RU, rarity_rank
@@ -26,23 +26,16 @@ AUCTION_FILE = os.path.join("data", "auctions.json")
 
 
 def _load() -> dict:
-    os.makedirs("data", exist_ok=True)
-    data = {}
-    if os.path.exists(AUCTION_FILE):
-        try:
-            with open(AUCTION_FILE, "r", encoding="utf-8") as f:
-                data = json.load(f)
-        except (OSError, json.JSONDecodeError):
-            data = {}
+    data = read_json(AUCTION_FILE, default={})
+    if not isinstance(data, dict):
+        data = {}
     data.setdefault("next_id", 1)
     data.setdefault("lots", {})
     return data
 
 
 def _save(data: dict) -> None:
-    os.makedirs("data", exist_ok=True)
-    with open(AUCTION_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=4, ensure_ascii=False)
+    write_json(AUCTION_FILE, data)
 
 
 def active_lots() -> list[dict]:

@@ -8,50 +8,28 @@
         "coins": 3400, "xp": 900, "packs": 4   # сумарно виграно
     }
 }
-Запис атомарний (тимчасовий файл + os.replace), тому збій посеред запису не пошкодить JSON.
+Читання й запис через utils/jsonstore.py (атомарний запис, .bak).
 """
-import json
 import os
+
+from utils.jsonstore import read_json, update_json
 
 WHEEL_FILE = os.path.join("data", "wheel.json")
 
 
-def _load() -> dict:
-    os.makedirs("data", exist_ok=True)
-    if not os.path.exists(WHEEL_FILE):
-        return {}
-    try:
-        with open(WHEEL_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
-    except (OSError, json.JSONDecodeError):
-        return {}
-
-
-def _save(data: dict) -> None:
-    os.makedirs("data", exist_ok=True)
-    tmp = WHEEL_FILE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=4, ensure_ascii=False)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, WHEEL_FILE)
-
-
 def get_last_spin(user_id: int) -> str | None:
-    return _load().get(str(user_id), {}).get("last_spin")
+    return read_json(WHEEL_FILE, default={}).get(str(user_id), {}).get("last_spin")
 
 
 def get_stats(user_id: int) -> dict:
-    user = _load().get(str(user_id), {})
+    user = read_json(WHEEL_FILE, default={}).get(str(user_id), {})
     return {k: int(user.get(k, 0)) for k in ("spins", "coins", "xp", "packs")}
 
 
 def record_spin(user_id: int, today: str, kind: str, amount: int) -> None:
     """Фіксує обертання: дату та виграш (kind: coins | xp | packs)."""
-    data = _load()
-    user = data.setdefault(str(user_id), {})
-    user["last_spin"] = today
-    user["spins"] = int(user.get("spins", 0)) + 1
-    user[kind] = int(user.get(kind, 0)) + int(amount)
-    _save(data)
+    with update_json(WHEEL_FILE, default={}) as data:
+        user = data.setdefault(str(user_id), {})
+        user["last_spin"] = today
+        user["spins"] = int(user.get("spins", 0)) + 1
+        user[kind] = int(user.get(kind, 0)) + int(amount)

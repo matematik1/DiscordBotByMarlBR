@@ -8,10 +8,11 @@
     "solved": {"<discord_id>": 120}                # хто вже відгадав і яку нагороду отримав
 }
 """
-import json
 import os
 from datetime import datetime
 from zoneinfo import ZoneInfo
+
+from utils.jsonstore import read_json, write_json
 
 DLE_HERO_FILE = os.path.join("data", "dle_hero.json")
 
@@ -23,21 +24,12 @@ def current_date() -> str:
 
 def _load() -> dict:
     """Читає файл стану; якщо файлу немає або він пошкоджений, повертає порожній стан."""
-    os.makedirs("data", exist_ok=True)
-    if not os.path.exists(DLE_HERO_FILE):
-        return {}
-    try:
-        with open(DLE_HERO_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
-    except (OSError, json.JSONDecodeError):
-        return {}
+    data = read_json(DLE_HERO_FILE, default={})
+    return data if isinstance(data, dict) else {}
 
 
 def _save(data: dict) -> None:
-    os.makedirs("data", exist_ok=True)
-    with open(DLE_HERO_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=4, ensure_ascii=False)
+    write_json(DLE_HERO_FILE, data)
 
 
 def get_current_hero() -> dict | None:
