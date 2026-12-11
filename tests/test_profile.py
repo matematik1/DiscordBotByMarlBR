@@ -74,6 +74,19 @@ class RenderTest(unittest.TestCase):
             buf = render_profile(d)
             self.assertEqual(buf.read(8), b"\x89PNG\r\n\x1a\n")
 
+    def test_real_avatar_is_drawn_and_bad_bytes_fall_back(self):
+        import io
+        from PIL import Image
+        buf = io.BytesIO()
+        Image.new("RGB", (256, 256), (0, 255, 0)).save(buf, "PNG")
+        d = ProfileData(name="Matem", total_cards=130)
+        with_avatar = Image.open(render_profile(d, buf.getvalue())).convert("RGB")
+        fallback = Image.open(render_profile(d, None)).convert("RGB")
+        broken = Image.open(render_profile(d, b"not an image")).convert("RGB")
+        self.assertEqual(with_avatar.getpixel((107, 107)), (0, 255, 0))   # центр кола = аватар
+        self.assertNotEqual(fallback.getpixel((60, 107)), (0, 255, 0))
+        self.assertEqual(list(broken.getdata()), list(fallback.getdata()))   # зіпсований аватар = літера
+
 
 if __name__ == "__main__":
     unittest.main()

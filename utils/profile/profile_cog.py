@@ -16,7 +16,7 @@ async def _build(member: disnake.Member) -> disnake.File:
     data = collect_profile(member)
     avatar = None
     try:
-        avatar = await member.display_avatar.replace(size=256, format="png").read()
+        avatar = await asyncio.wait_for(member.display_avatar.replace(size=256, format="png").read(), timeout=5)
     except Exception:
         log.warning("profile: не вдалося завантажити аватар %s", member.id)
     image = await asyncio.to_thread(render_profile, data, avatar)
