@@ -308,6 +308,11 @@ async def play_sound_direct(inter, bot, file_name: str, volume: Optional[float] 
     if not target.startswith(root + os.sep) or not os.path.isfile(target):
         return False, "❌ Sound file not found."
 
+    # Саундпад не має перебивати музичний плеєр: вони ділять одне голосове підключення
+    from utils.music.player import music_active
+    if inter.guild and music_active(inter.guild.id):
+        return False, "🎶 Сейчас играет музыка. Остановите её (`/music stop`), чтобы включить звук."
+
     voice_client, error = await ensure_voice_client(inter, bot)
     if error:
         return False, error
