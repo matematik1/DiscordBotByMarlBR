@@ -308,6 +308,109 @@ class BlockedSourcesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((stream, track.stream_source), ("https://stream/sc", "soundcloud"))
 
 
+class FakeResp:
+    def __init__(self, status=200, data=None, text=""):
+        self.status, self._data, self._text = status, data or {}, text
+
+    async def __aenter__(self): return self
+    async def __aexit__(self, *a): return False
+    async def json(self): return self._data
+    async def text(self): return self._text
+
+
+class FakeSession:
+    def __init__(self, get_resp, token_resp=None, error=None):
+        self.get_resp, self.token_resp, self.error = get_resp, token_resp or FakeResp(200, {"access_token": "t", "expires_in": 3600}), error
+
+    def post(self, *a, **k): return self.token_resp
+
+    def get(self, *a, **k):
+        if self.error:
+            raise self.error
+        return self.get_resp
+
+
+class DiagnosticsTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        sources._spotify_token.update(value=None, expires=0.0)
+        patch = [mock.patch.object(sources, "SPOTIFY_CLIENT_ID", "id"), mock.patch.object(sources, "SPOTIFY_CLIENT_SECRET", "sec")]
+        for p in patch:
+            p.start()
+            self.addCleanup(p.stop)
+
+    async def test_web_link_failure_is_logged_with_real_reason(self):
+        def boom(*a, **k):
+            raise Exception("ERROR: [youtube] abc: Video unavailable. This video is not available")
+        with mock.patch.object(sources, "_extract", boom), self.assertLogs("music", "WARNING") as logs, \
+                self.assertRaises(MusicError) as cm:
+            await sources.load_web_url("https://www.youtube.com/watch?v=abc", "youtube")
+        joined = "\n".join(logs.output)
+        self.assertIn("youtube", joined)
+        self.assertIn("Video unavailable", joined)
+        self.assertIn("недоступен", str(cm.exception))
+
+    async def test_web_link_private_and_unknown_get_own_messages(self):
+        for text, expect in (("Private video. Sign in if you've been granted access", "приватное"), ("weird failure", "Подробности в консоли")):
+            def boom(*a, **k):
+                raise Exception(text)
+            with mock.patch.object(sources, "_extract", boom), self.assertRaises(MusicError) as cm:
+                await sources.load_web_url("https://youtu.be/x", "youtube")
+            self.assertIn(expect, str(cm.exception))
+
+    async def test_web_link_bot_check_gets_blocked_message(self):
+        def boom(*a, **k):
+            raise Exception("Sign in to confirm you’re not a bot")
+        with mock.patch.object(sources, "_extract", boom), self.assertRaises(sources.SourceBlocked):
+            await sources.load_web_url("https://youtu.be/x", "youtube")
+
+    async def test_spotify_statuses(self):
+        cases = {403: "публичный ключ", 404: "удалена или приватная", 401: "отклонил токен", 429: "подождать", 500: "ошибку 500"}
+        for status, expect in cases.items():
+            sources._spotify_token.update(value=None, expires=0.0)
+            with self.assertLogs("music", "WARNING"), self.assertRaises(MusicError) as cm:
+                await sources._spotify_get(FakeSession(FakeResp(status, text="boom")), "playlists/x")
+            self.assertIn(expect, str(cm.exception), status)
+
+    async def test_spotify_network_error_and_bad_keys(self):
+        import aiohttp
+        with self.assertLogs("music", "WARNING"), self.assertRaises(MusicError) as cm:
+            await sources._spotify_get(FakeSession(None, error=aiohttp.ClientConnectionError("down")), "tracks/x")
+        self.assertIn("связаться", str(cm.exception))
+        sources._spotify_token.update(value=None, expires=0.0)
+        with self.assertLogs("music", "WARNING"), self.assertRaises(MusicError) as cm:
+            await sources._spotify_get(FakeSession(None, token_resp=FakeResp(400, text="invalid_client")), "tracks/x")
+        self.assertIn("ключи", str(cm.exception))
+
+    async def test_spotify_playlist_album_track_loading(self):
+        track = {"type": "track", "name": "Numb", "duration_ms": 187000, "artists": [{"name": "LP"}],
+                 "album": {"images": [{"url": "https://i/a"}]}, "external_urls": {"spotify": "https://open.spotify.com/track/1"}}
+        pages = {
+            f"tracks/{SP_ID}": track,
+            f"albums/{SP_ID}": {"name": "Meteora", "images": [{"url": "https://i/c"}], "artists": [{"name": "LP"}],
+                                "tracks": {"items": [{"type": "track", "name": "Faint", "duration_ms": 162000, "artists": []}], "next": None}},
+            f"playlists/{SP_ID}": {"name": "Mix", "images": [], "tracks": {"items": [{"track": track}], "next": "https://api.spotify.com/v1/p?page=2"}},
+            "https://api.spotify.com/v1/p?page=2": {"items": [{"track": dict(track, name="Two")}], "next": None},
+        }
+
+        async def fake_get(session, path, params=None):
+            return pages[path]
+        with mock.patch.object(sources, "_spotify_get", fake_get):
+            name, tracks = await sources.load_spotify("track", SP_ID)
+            self.assertEqual((name, len(tracks), tracks[0].source), ("Numb", 1, "spotify"))
+            name, tracks = await sources.load_spotify("album", SP_ID)
+            self.assertEqual((name, tracks[0].title, tracks[0].artist, tracks[0].thumbnail), ("Meteora", "Faint", "LP", "https://i/c"))
+            name, tracks = await sources.load_spotify("playlist", SP_ID)
+            self.assertEqual((name, [t.title for t in tracks]), ("Mix", ["Numb", "Two"]))
+
+    def test_spotify_url_variants(self):
+        for text, kind in ((f"https://open.spotify.com/playlist/{SP_ID}?si=abc123", "spotify_playlist"),
+                           (f"https://open.spotify.com/intl-uk/album/{SP_ID}?si=x", "spotify_album"),
+                           (f"https://open.spotify.com/intl-pt-br/track/{SP_ID}", "spotify_track"),
+                           (f"spotify:playlist:{SP_ID}", "spotify_playlist")):
+            q = parse_query(text)
+            self.assertEqual((q.kind, q.value), (kind, SP_ID), text)
+
+
 class AutocompleteTest(unittest.IsolatedAsyncioTestCase):
     async def test_labels_and_values(self):
         from utils.music import actions
