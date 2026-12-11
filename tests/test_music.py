@@ -411,6 +411,93 @@ class DiagnosticsTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((q.kind, q.value), (kind, SP_ID), text)
 
 
+class JsRuntimeAndFormatsTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        sources._runtimes_cache = None
+        self.addCleanup(setattr, sources, "_runtimes_cache", None)
+
+    def test_runtime_found_in_path(self):
+        with mock.patch.object(sources.shutil, "which", lambda n, path=None: f"/usr/bin/{n}" if n in ("node", "deno") else None):
+            self.assertEqual(list(sources._find_runtimes()), ["deno", "node"])
+
+    def test_runtime_from_home_deno_dir(self):
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as home:
+            os.makedirs(os.path.join(home, ".deno", "bin"))
+            exe = os.path.join(home, ".deno", "bin", "deno")
+            open(exe, "w").close()
+            with mock.patch.object(sources.os.path, "expanduser", lambda p: home), \
+                    mock.patch.object(sources.shutil, "which", lambda n, path=None: exe if (path and n == "deno") else None):
+                self.assertEqual(sources._find_runtimes(), {"deno": {"path": exe}})
+
+    def test_runtime_from_python_package(self):
+        import os
+        import sys
+        import tempfile
+        with tempfile.NamedTemporaryFile() as f:
+            fake = SimpleNamespace(find_deno_bin=lambda: f.name)
+            with mock.patch.dict(sys.modules, {"deno": fake}), mock.patch.object(sources.shutil, "which", lambda n, path=None: None):
+                self.assertEqual(sources._find_runtimes(), {"deno": {"path": f.name}})
+
+    def test_no_runtime_gives_exact_command(self):
+        import sys
+        with mock.patch.dict(sys.modules, {"deno": None}), mock.patch.object(sources.shutil, "which", lambda n, path=None: None), \
+                mock.patch.object(sources.os.path, "expanduser", lambda p: "/нема"):
+            self.assertEqual(sources._find_runtimes(), {})
+        text = sources.formats_text(False)
+        self.assertIn('pip install -U deno "yt-dlp[default]"', text)
+        self.assertNotIn("deno", sources.formats_text(True).split("Администратору")[0])
+
+    def test_runtime_passed_to_ytdlp(self):
+        with mock.patch.object(sources, "_find_runtimes", lambda: {"deno": {"path": "/x/deno"}}):
+            self.assertEqual(sources._ytdl().params["js_runtimes"], {"deno": {"path": "/x/deno"}})
+
+    async def test_web_link_does_not_require_formats(self):
+        seen = {}
+
+        def fake_extract(url, **opts):
+            seen.update(opts)
+            return {"id": "tbUKBbxotbs", "title": "1000-7", "duration": 150, "uploader": "fem.love"}
+        with mock.patch.object(sources, "_extract", fake_extract):
+            tracks = await sources.load_web_url("https://www.youtube.com/watch?v=tbUKBbxotbs", "youtube")
+        self.assertTrue(seen["ignore_no_formats_error"])
+        self.assertEqual(tracks[0].title, "1000-7")
+
+    async def test_format_missing_walks_clients_and_logs_winner(self):
+        tried = []
+
+        def fake_extract(url, **opts):
+            clients = (opts.get("extractor_args") or {}).get("youtube", {}).get("player_client")
+            tried.append(clients)
+            if clients != ["tv"]:
+                raise Exception("ERROR: [youtube] x: Requested format is not available. Use --list-formats")
+            return {"url": "https://stream/tv"}
+        with mock.patch.object(sources, "_extract", fake_extract), self.assertLogs("music", "INFO") as logs:
+            stream, _ = await sources.get_stream_url("https://www.youtube.com/watch?v=x")
+        self.assertEqual(stream, "https://stream/tv")
+        self.assertEqual(tried, [None, ["web", "default"], ["tv"]])
+        self.assertTrue(any("['tv']" in line and "взято" in line for line in logs.output))
+
+    async def test_format_missing_everywhere_gives_admin_hint(self):
+        def fake_extract(url, **opts):
+            raise Exception("Requested format is not available")
+        with mock.patch.object(sources, "_extract", fake_extract), mock.patch.object(sources, "_find_runtimes", lambda: {}), \
+                self.assertRaises(sources.FormatsUnavailable) as cm:
+            await sources.get_stream_url("https://www.youtube.com/watch?v=x")
+        self.assertIn("pip install -U deno", str(cm.exception))
+
+    async def test_unrelated_error_stops_without_client_loop(self):
+        calls = []
+
+        def fake_extract(url, **opts):
+            calls.append(1)
+            raise Exception("Video unavailable")
+        with mock.patch.object(sources, "_extract", fake_extract), self.assertRaises(MusicError):
+            await sources.get_stream_url("https://www.youtube.com/watch?v=x")
+        self.assertEqual(len(calls), 1)
+
+
 class AutocompleteTest(unittest.IsolatedAsyncioTestCase):
     async def test_labels_and_values(self):
         from utils.music import actions

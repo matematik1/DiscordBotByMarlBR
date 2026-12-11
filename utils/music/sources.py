@@ -8,6 +8,7 @@ import asyncio
 import logging
 import os
 import re
+import shutil
 import time
 from dataclasses import dataclass
 from typing import Optional
@@ -17,7 +18,7 @@ import aiohttp
 
 from utils.config import (
     MUSIC_DEFAULT_SOURCE, MUSIC_MAX_PLAYLIST_TRACKS, MUSIC_MAX_TRACK_SECONDS, MUSIC_RESOLVE_ORDER,
-    SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, YANDEX_MUSIC_TOKEN, YTDLP_COOKIES_FILE, YTDLP_PROXY,
+    SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, YANDEX_MUSIC_TOKEN, YTDLP_COOKIES_FILE, YTDLP_PROXY, YTDLP_REMOTE_COMPONENTS,
 )
 from .queue import Track
 
@@ -68,6 +69,59 @@ def blocked_text(source: str) -> str:
             "либо запуск бота с домашнего ПК.")
 
 
+class FormatsUnavailable(MusicError):
+    """YouTube не віддав жодного аудіоформату: майже завжди бракує JS-рантайму (deno/node) або yt-dlp[default]."""
+
+
+def formats_text(runtime_found: bool) -> str:
+    base = "YouTube не отдал аудиоформаты для этого видео. "
+    if runtime_found:
+        return base + 'Администратору: обновите yt-dlp (pip install -U "yt-dlp[default]") и cookies.txt, если не помогло.'
+    return base + ('Администратору: на хосте нет JS-рантайма. Выполните (root не нужен): '
+                   'pip install -U deno "yt-dlp[default]" и перезапустите бота.')
+
+
+def is_format_missing(exc: BaseException) -> bool:
+    text = str(exc).lower()
+    return "requested format is not available" in text or "no video formats found" in text or "no formats" in text
+
+
+_RUNTIMES = ("deno", "node", "bun", "quickjs")
+
+
+def _find_runtimes() -> dict:
+    """Шукає JS-рантайми без root: PATH, ~/.deno/bin (офіційний інсталятор), Python-пакет deno (pip install deno)."""
+    found = {}
+    for name in _RUNTIMES:
+        path = shutil.which(name)
+        if path:
+            found[name] = {"path": path}
+    if "deno" not in found:
+        home = os.path.join(os.path.expanduser("~"), ".deno", "bin")
+        path = shutil.which("deno", path=home)
+        if not path:
+            try:
+                from deno import find_deno_bin   # пакет з PyPI: бінарник Deno всередині wheel
+                path = find_deno_bin()
+            except Exception:   # пакета немає, платформа без wheel або бінарник зник
+                path = None
+        if path and os.path.isfile(path):
+            found = {"deno": {"path": path}, **found}
+    return found
+
+
+_runtimes_cache: Optional[dict] = None
+_runtime_logged = False
+
+
+def js_runtimes() -> dict:
+    """JS-рантайми для yt-dlp (опція js_runtimes). Кешується до першого успішного знаходження."""
+    global _runtimes_cache
+    if not _runtimes_cache:
+        _runtimes_cache = _find_runtimes()
+    return _runtimes_cache
+
+
 def fail_reason(exc: BaseException) -> str:
     """Коротка справжня причина збою для логу (перший рядок без «ERROR: » і ANSI-кодів)."""
     text = re.sub(r"\x1b\[[0-9;]*m", "", str(exc)).strip()
@@ -81,8 +135,8 @@ def is_blocked(exc: BaseException) -> bool:
             or "http error 429" in text or "too many requests" in text)
 
 
-# Альтернативні клієнти YouTube: інколи віддають звук без cookies, коли звичайний клієнт отримує bot-check
-YT_FALLBACK_CLIENTS = {"youtube": {"player_client": ["tv", "android_vr", "web_creator"]}}
+# Клієнти YouTube, які пробуємо по черзі, якщо звичайний не віддав звук (bot-check або порожній список форматів)
+YT_CLIENT_ATTEMPTS = (None, ["web", "default"], ["tv"], ["mweb"], ["android_vr"])
 
 
 class _QuietLogger:
@@ -195,6 +249,19 @@ def _ytdl(**opts):
         base["cookiefile"] = cookies
     if YTDLP_PROXY:
         base["proxy"] = YTDLP_PROXY
+    runtimes = js_runtimes()
+    global _runtime_logged
+    if not _runtime_logged:
+        _runtime_logged = True
+        if runtimes:
+            log.info("JS-рантайм для YouTube: %s", ", ".join(f"{n} ({v['path']})" for n, v in runtimes.items()))
+        else:
+            log.warning('JS-рантайм (deno/node/bun) не знайдено: YouTube може не віддавати формати. '
+                        'Виправлення без root: pip install -U deno "yt-dlp[default]" і перезапуск бота.')
+    if runtimes:
+        base["js_runtimes"] = runtimes
+    if YTDLP_REMOTE_COMPONENTS:
+        base["remote_components"] = YTDLP_REMOTE_COMPONENTS
     base.update(opts)
     return yt_dlp.YoutubeDL(base)
 
@@ -226,8 +293,9 @@ async def load_web_url(url: str, source: str) -> list:
     """Одиночний трек або плейлист за посиланням YouTube/SoundCloud."""
     is_playlist = ("list=" in url and "/watch" not in url) or "/sets/" in url or "/playlist" in url
     try:
+        # Для списку треків потрібні лише метадані: формати тут не вибираємо, інакше «Requested format is not available»
         info = await _run(_extract, url, extract_flat="in_playlist", noplaylist=not is_playlist,
-                          playlistend=MUSIC_MAX_PLAYLIST_TRACKS)
+                          playlistend=MUSIC_MAX_PLAYLIST_TRACKS, ignore_no_formats_error=True)
     except Exception as exc:
         log.warning("Посилання %s (%s) не відкрилось: %s", url, source, fail_reason(exc))
         if is_blocked(exc):
@@ -248,26 +316,34 @@ async def load_web_url(url: str, source: str) -> list:
 
 
 async def get_stream_url(page_url: str) -> tuple:
-    """Свіжий прямий URL аудіо (посилання живуть недовго, тому беремо перед самим відтворенням) і метадані."""
+    """Свіжий прямий URL аудіо (посилання живуть недовго, тому беремо перед самим відтворенням) і метадані.
+    Для YouTube пробуємо кілька клієнтів по черзі й логуємо, який спрацював."""
     source = "soundcloud" if "soundcloud.com" in page_url else "youtube"
-    info = None
-    try:
-        info = await _run(_extract, page_url, format="bestaudio/best", noplaylist=True)
-    except Exception as exc:
-        err = exc
-        if source == "youtube" and is_blocked(exc):
-            # Один повтор з іншими клієнтами YouTube (tv/android_vr): без cookies це інколи проходить
-            try:
-                info = await _run(_extract, page_url, format="bestaudio/best", noplaylist=True,
-                                  extractor_args=YT_FALLBACK_CLIENTS)
-            except Exception as exc2:
-                err = exc2
-        if info is None:
-            if is_blocked(err):
-                log.warning("Стрім %s (%s) заблоковано: %s", page_url, source, fail_reason(err))
-                raise SourceBlocked(blocked_text(source)) from err
-            log.warning("Не вдалось отримати стрім %s (%s): %s", page_url, source, fail_reason(err))
-            raise MusicError("Не удалось получить звук этого трека.") from err
+    attempts = YT_CLIENT_ATTEMPTS if source == "youtube" else (None,)
+    info, last = None, None
+    for clients in attempts:
+        opts = {"format": "bestaudio/best", "noplaylist": True}
+        if clients:
+            opts["extractor_args"] = {"youtube": {"player_client": clients}}
+        try:
+            info = await _run(_extract, page_url, **opts)
+        except Exception as exc:
+            last = exc
+            log.warning("Стрім %s (%s, клієнти %s) не вдався: %s", page_url, source, clients or "за замовчуванням", fail_reason(exc))
+            if is_blocked(exc) or is_format_missing(exc):
+                continue   # лікується іншим клієнтом
+            break
+        if info and (info.get("url") or info.get("entries")):
+            if clients:
+                log.info("Стрім %s взято з клієнтами %s", page_url, clients)
+            break
+        info = None
+    if info is None:
+        if last is not None and is_blocked(last):
+            raise SourceBlocked(blocked_text(source)) from last
+        if last is not None and is_format_missing(last):
+            raise FormatsUnavailable(formats_text(bool(js_runtimes()))) from last
+        raise MusicError("Не удалось получить звук этого трека.") from last
     if info.get("_type") == "playlist" and info.get("entries"):
         info = info["entries"][0]
     stream = info.get("url")
