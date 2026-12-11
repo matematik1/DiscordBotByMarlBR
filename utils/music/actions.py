@@ -1,10 +1,12 @@
 """Спільні обробники команд: одні й ті самі для слеш-команд (/music) і префікса (!music)."""
+import asyncio
 import logging
+import time
 from typing import Optional
 
 import disnake
 
-from utils.config import MUSIC_DEFAULT_SOURCE, MUSIC_SEARCH_LIMIT
+from utils.config import MUSIC_DEFAULT_SOURCE, MUSIC_PICK_LIMIT, MUSIC_SEARCH_LIMIT
 from .player import EMBED_COLOR, GuildPlayer, LOOP_TEXT, ensure_player, get_player, track_link
 from .queue import format_duration
 from .sources import MusicError, SOURCE_EMOJI, parse_query, resolve_query, search_tracks
@@ -61,8 +63,8 @@ async def _player_for_control(ctx: Ctx) -> Optional[GuildPlayer]:
     return player
 
 
-async def _prepare_player(ctx: Ctx) -> Optional[GuildPlayer]:
-    """Підключає бота до каналу автора (або перевіряє, що він уже там)."""
+async def _voice_check(ctx: Ctx) -> Optional[disnake.VoiceChannel]:
+    """Канал автора, якщо музику можна запускати. Бот сюди ще НЕ заходить: спершу треба отримати звук."""
     if not ctx.guild:
         await ctx.error("Музыка работает только на сервере.")
         return None
@@ -70,21 +72,11 @@ async def _prepare_player(ctx: Ctx) -> Optional[GuildPlayer]:
     if not voice or not voice.channel:
         await ctx.error("Сначала зайдите в голосовой канал.")
         return None
-    existing = get_player(ctx.guild.id)
     vc = ctx.guild.voice_client
-    if existing and vc and vc.is_connected() and vc.channel != voice.channel and (vc.is_playing() or vc.is_paused()):
+    if get_player(ctx.guild.id) and vc and vc.is_connected() and vc.channel != voice.channel and (vc.is_playing() or vc.is_paused()):
         await ctx.error(f"Я уже играю в канале **{vc.channel.name}**. Зайдите туда или дождитесь окончания.")
         return None
-    player = ensure_player(ctx.source.bot, ctx.guild, ctx.channel)
-    try:
-        await player.connect(voice.channel)
-    except Exception:
-        log.exception("Не вдалось підключитись до голосового")
-        await ctx.error("Не удалось подключиться к голосовому каналу. Проверьте права бота (Connect/Speak).")
-        if not player.queue.current:
-            await player.destroy(disconnect=False)
-        return None
-    return player
+    return voice.channel
 
 
 def _tag(tracks: list, author) -> None:
@@ -92,21 +84,37 @@ def _tag(tracks: list, author) -> None:
         t.requester_id, t.requester_name = author.id, author.display_name
 
 
+async def _enqueue(ctx: Ctx, tracks: list, play_next: bool = False) -> Optional[tuple]:
+    """Ставить треки в чергу (плеєр сам зайде в голосовий, коли отримає звук). Повертає (плеєр, позиція) або None."""
+    channel = await _voice_check(ctx)
+    if not channel:
+        return None
+    _tag(tracks, ctx.author)
+    player = ensure_player(ctx.source.bot, ctx.guild, ctx.channel)
+    player.target_channel = channel
+    try:
+        if play_next and len(tracks) == 1 and player.queue.current:
+            player.queue.insert_next(tracks[0])
+            return player, 1
+        return player, await player.enqueue(tracks)
+    except MusicError:
+        if not player.queue.current:
+            await player.destroy(disconnect=False)
+        raise
+
+
 async def play(ctx: Ctx, query: str, source: Optional[str] = None, play_next: bool = False, ephemeral: bool = False) -> None:
     """Назва або посилання (трек/плейлист/альбом) -> у чергу. Спільний вхід для /music play і кнопки «Добавить»."""
     await ctx.defer(ephemeral=ephemeral)
     try:
-        parse_query(query, source or MUSIC_DEFAULT_SOURCE)   # швидка перевірка до підключення до голосового
-        player = await _prepare_player(ctx)
-        if not player:
+        parse_query(query, source or MUSIC_DEFAULT_SOURCE)   # швидка перевірка до пошуку
+        if not await _voice_check(ctx):
             return
         name, tracks = await resolve_query(query, source or MUSIC_DEFAULT_SOURCE)
-        _tag(tracks, ctx.author)
-        if play_next and len(tracks) == 1 and player.queue.current:
-            player.queue.insert_next(tracks[0])
-            position = 1
-        else:
-            position = await player.enqueue(tracks)
+        queued = await _enqueue(ctx, tracks, play_next)
+        if not queued:
+            return
+        player, position = queued
     except MusicError as exc:
         await ctx.error(str(exc))
         return
@@ -131,23 +139,43 @@ async def play(ctx: Ctx, query: str, source: Optional[str] = None, play_next: bo
     await ctx.send(embed=embed, ephemeral=ephemeral)
 
 
-async def search(ctx: Ctx, query: str, source: Optional[str] = None) -> None:
-    """Список результатів із YouTube і SoundCloud (або з одного сервісу) з вибором у випадаючому списку."""
+async def play_or_pick(ctx: Ctx, query: str, play_next: bool = False) -> None:
+    """Префікс `!m <назва>`: за назвою показуємо список із вибором, посилання відтворюємо одразу."""
+    try:
+        parsed = parse_query(query)
+    except MusicError as exc:
+        await ctx.error(str(exc))
+        return
+    if parsed.kind == "search":
+        await search(ctx, query, pick=True, play_next=play_next)
+    else:
+        await play(ctx, query, play_next=play_next)
+
+
+async def search(ctx: Ctx, query: str, source: Optional[str] = None, pick: bool = False, play_next: bool = False) -> None:
+    """Список результатів із випадним меню. pick=True: одне джерело, до 10 результатів (для `!m назва`);
+    інакше YouTube і SoundCloud по 5 (для `/music search`)."""
     await ctx.defer()
     try:
         parsed = parse_query(query, source or "")
         if parsed.kind != "search":   # посилання відразу додається, як у /music play
-            await play(ctx, query, source)
+            await play(ctx, query, source, play_next=play_next)
             return
-        sources = [parsed.source] if parsed.source else ["youtube", "soundcloud"]
-        tracks = []
+        if not await _voice_check(ctx):
+            return
+        if pick:
+            sources, limit = [parsed.source or MUSIC_DEFAULT_SOURCE], MUSIC_PICK_LIMIT
+        else:
+            sources, limit = ([parsed.source] if parsed.source else ["youtube", "soundcloud"]), MUSIC_SEARCH_LIMIT
+        tracks, last_error = [], None
         for src in sources:
             try:
-                tracks += (await search_tracks(parsed.value, src, MUSIC_SEARCH_LIMIT))[:MUSIC_SEARCH_LIMIT]
+                tracks += (await search_tracks(parsed.value, src, limit))[:limit]
             except MusicError as exc:
-                if len(sources) == 1:
-                    raise
+                last_error = exc
                 log.info("Пошук у %s не вдався: %s", src, exc)
+        if not tracks and last_error:
+            raise last_error
     except MusicError as exc:
         await ctx.error(str(exc))
         return
@@ -160,19 +188,57 @@ async def search(ctx: Ctx, query: str, source: Optional[str] = None) -> None:
     async def chosen(inter: disnake.MessageInteraction):
         track = tracks[int(inter.values[0])]
         await inter.response.defer(ephemeral=True)
-        player = await _prepare_player(Ctx(inter))
-        if not player:
-            return
-        _tag([track], inter.author)
+        sub = Ctx(inter)
         try:
-            pos = await player.enqueue([track])
+            queued = await _enqueue(sub, [track], play_next)
         except MusicError as exc:
-            await Ctx(inter).error(str(exc))
+            await sub.error(str(exc))
             return
+        if not queued:
+            return
+        pos = queued[1]
         await inter.followup.send(f"{'▶️ Включаю' if pos == 0 else f'➕ В очередь, позиция {pos}'}: **{track.title}**", ephemeral=True)
 
     view.children[0].callback = chosen
     view.message = await ctx.send(embed=search_embed(query, tracks), view=view)
+
+
+# --- автодоповнення /music play: «виконавець — назва» зі значенням = посилання на трек ---
+_AC_CACHE: dict = {}
+_AC_TTL = 120
+_AC_TIMEOUT = 2.5      # Discord чекає на відповідь автодоповнення ~3 с
+
+
+async def autocomplete(text: str) -> dict:
+    """Підказки для поля query: {мітка: значення}. Порожній словник, якщо підказувати нічого."""
+    text = (text or "").strip()
+    if len(text) < 3 or text.startswith(("http://", "https://", "spotify:")):
+        return {}
+    try:
+        parsed = parse_query(text)
+        if parsed.kind != "search":
+            return {}
+        source = parsed.source or MUSIC_DEFAULT_SOURCE
+        key = (source, parsed.value.casefold())
+        hit = _AC_CACHE.get(key)
+        if hit and time.monotonic() - hit[0] < _AC_TTL:
+            tracks = hit[1]
+        else:
+            tracks = await asyncio.wait_for(search_tracks(parsed.value, source, MUSIC_PICK_LIMIT), _AC_TIMEOUT)
+            if len(_AC_CACHE) > 200:
+                _AC_CACHE.clear()
+            _AC_CACHE[key] = (time.monotonic(), tracks)
+    except (MusicError, asyncio.TimeoutError):
+        return {}
+    except Exception:
+        log.debug("Помилка автодоповнення", exc_info=True)
+        return {}
+    out = {}
+    for t in tracks[:MUSIC_PICK_LIMIT]:
+        label = f"{t.artist} — {t.title}" if t.artist else t.title
+        value = t.url if t.url and len(t.url) <= 100 else t.search_query
+        out[label[:100]] = value[:100]
+    return out
 
 
 async def pause(ctx: Ctx) -> None:

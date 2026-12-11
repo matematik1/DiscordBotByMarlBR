@@ -11,6 +11,10 @@ SOURCE_CHOICES = {"YouTube": "youtube", "SoundCloud": "soundcloud", "Spotify": "
 LOOP_CHOICES = {"Выключить": "off", "Один трек": "track", "Вся очередь": "queue"}
 
 
+async def query_autocomplete(inter: disnake.ApplicationCommandInteraction, text: str) -> dict:
+    return await actions.autocomplete(text)
+
+
 class MusicCog(commands.Cog):
     """Музичний плеєр: пошук і програвання з YouTube, SoundCloud, Spotify, Яндекс Музики."""
 
@@ -25,7 +29,8 @@ class MusicCog(commands.Cog):
 
     @music.sub_command(name="play", description="Включить трек или плейлист по названию или ссылке")
     async def s_play(self, inter: disnake.ApplicationCommandInteraction,
-                     query: str = commands.Param(description="Название или ссылка (YouTube, SoundCloud, Spotify, Яндекс)"),
+                     query: str = commands.Param(description="Название или ссылка (YouTube, SoundCloud, Spotify, Яндекс)",
+                                                 autocomplete=query_autocomplete),
                      source: str = commands.Param(default=None, choices=SOURCE_CHOICES, description="Где искать по названию"),
                      next: bool = commands.Param(default=False, description="Поставить следующим в очереди")):
         await actions.play(Ctx(inter), query, source, play_next=next)
@@ -90,7 +95,7 @@ class MusicCog(commands.Cog):
     async def p_music(self, ctx: commands.Context, *, query: str = None):
         """!music <название|ссылка> — то же, что !music play."""
         if query:
-            await actions.play(Ctx(ctx), query)
+            await actions.play_or_pick(Ctx(ctx), query)
         else:
             await ctx.send(embed=actions.help_embed())
 
@@ -100,11 +105,11 @@ class MusicCog(commands.Cog):
 
     @p_music.command(name="play", aliases=["p"])
     async def p_play(self, ctx, *, query: str):
-        await actions.play(Ctx(ctx), query)
+        await actions.play_or_pick(Ctx(ctx), query)
 
     @p_music.command(name="next", aliases=["playnext", "pn"])
     async def p_next(self, ctx, *, query: str):
-        await actions.play(Ctx(ctx), query, play_next=True)
+        await actions.play_or_pick(Ctx(ctx), query, play_next=True)
 
     @p_music.command(name="search", aliases=["find", "s"])
     async def p_search(self, ctx, *, query: str):

@@ -338,10 +338,14 @@ PROFILE_ACH = {
 SPOTIFY_CLIENT_ID = os.getenv("SPOTIFY_CLIENT_ID")          # https://developer.spotify.com/dashboard (безкоштовно)
 SPOTIFY_CLIENT_SECRET = os.getenv("SPOTIFY_CLIENT_SECRET")
 YANDEX_MUSIC_TOKEN = os.getenv("YANDEX_MUSIC_TOKEN")        # OAuth-токен акаунта Яндекс Музики
+# YouTube на IP хостингу часто вимагає «підтвердити, що ви не бот». Рішення: cookies (Netscape cookies.txt) і/або проксі.
+YTDLP_COOKIES_FILE = os.getenv("YTDLP_COOKIES_FILE")        # шлях до cookies.txt
+YTDLP_PROXY = os.getenv("YTDLP_PROXY")                      # наприклад http://user:pass@host:port
 
 MUSIC_DEFAULT_SOURCE = "youtube"        # де шукати за назвою, якщо джерело не вказано: youtube | soundcloud
 MUSIC_RESOLVE_ORDER = ("youtube", "soundcloud")   # де шукати стрім для треків Spotify/Яндекс (з переходом далі при збої)
 MUSIC_SEARCH_LIMIT = 5                  # скільки результатів з кожного джерела показує /music search
+MUSIC_PICK_LIMIT = 10                   # скільки результатів у списку вибору (!music назва) і в автодоповненні /music play
 MUSIC_MAX_QUEUE = 200                   # максимум треків у черзі сервера
 MUSIC_MAX_PLAYLIST_TRACKS = 100         # скільки треків беремо з одного плейлиста
 MUSIC_MAX_TRACK_SECONDS = 3 * 3600      # довші треки (стріми, 10-годинні відео) відхиляються

@@ -15,12 +15,12 @@ from utils.config import (
 )
 from .queue import LOOP_QUEUE, LOOP_TRACK, MusicQueue, Track, format_duration
 from .render import fetch_cover, render_now_playing
-from .sources import MusicError, SOURCE_EMOJI, SOURCE_LABELS, get_stream_url, resolve_track
+from .sources import MusicError, SOURCE_EMOJI, SOURCE_LABELS, prepare_stream
 
 log = logging.getLogger("music")
 EMBED_COLOR = disnake.Color.from_rgb(*MUSIC_EMBED_COLOR)
 LOOP_TEXT = {"off": "выключен", LOOP_TRACK: "🔂 один трек", LOOP_QUEUE: "🔁 вся очередь"}
-MAX_SKIP_ERRORS = 5      # скільки недоступних треків поспіль пропускаємо, перш ніж зупинитись
+MAX_SKIP_ERRORS = 10     # скільки недоступних треків поспіль пропускаємо, перш ніж зупинитись
 
 _PLAYERS: dict[int, "GuildPlayer"] = {}
 
@@ -50,6 +50,7 @@ class GuildPlayer:
         self.panel: Optional[disnake.Message] = None
         self.generation = 0                  # збільшується при кожній зупинці, щоб ігнорувати застарілі after-колбеки
         self._lock = asyncio.Lock()
+        self.target_channel = None           # голосовий канал, куди зайдемо, коли буде готовий звук
         self._starting = False               # запуск першого треку вже заплановано, але current ще не заповнений
         self._leave_task: Optional[asyncio.Task] = None
         self._started = 0.0                  # monotonic початку треку з урахуванням пауз
@@ -92,12 +93,20 @@ class GuildPlayer:
     def cancel_leave(self) -> None:
         self._cancel_leave()
 
-    async def connect(self, channel: disnake.VoiceChannel) -> None:
-        vc = self.vc
-        if vc is None or not vc.is_connected():
+    async def _ensure_connected(self) -> None:
+        """Заходимо в голосовий лише тоді, коли звук уже отримано (щоб бот не висів у каналі даремно)."""
+        channel, vc = self.target_channel, self.vc
+        if vc is not None and vc.is_connected():
+            if channel is not None and vc.channel != channel and not (vc.is_playing() or vc.is_paused()):
+                await vc.move_to(channel)
+            return
+        if channel is None:
+            raise MusicError("Неизвестен голосовой канал.")
+        try:
             await channel.connect(timeout=15.0, reconnect=True)
-        elif vc.channel != channel:
-            await vc.move_to(channel)
+        except Exception as exc:
+            log.warning("Не вдалось підключитись до голосового: %r", exc)
+            raise MusicError("Не удалось подключиться к голосовому каналу. Проверьте права бота (Connect/Speak).") from exc
 
     # ----- керування відтворенням -----
     async def enqueue(self, tracks: list) -> int:
@@ -126,6 +135,7 @@ class GuildPlayer:
         if only_if_idle and self.queue.current:
             return   # інший виклик уже запустив відтворення, поки ми чекали на lock
         self._cancel_leave()
+        failed = False
         for _ in range(MAX_SKIP_ERRORS):
             track = self.queue.advance(skipped)
             if track is None:
@@ -134,21 +144,24 @@ class GuildPlayer:
                 await self._play_track(track)
                 return
             except MusicError as exc:
+                failed = True
                 await self._notify(f"⚠️ Пропускаю **{track.title}**: {exc}")
             except Exception:
+                failed = True
                 log.exception("Помилка відтворення %r", track.title)
                 await self._notify(f"⚠️ Не удалось воспроизвести **{track.title}**, пропускаю.")
             self.queue.current = None   # зламаний трек не повертаємо в чергу при повторі
             skipped = True
         self.queue.current = None
-        await self._on_finished()
+        if failed:
+            await self.destroy()   # нічого не заграло: виходимо з голосового, повідомлення про причини вже надіслано
+        else:
+            await self._on_finished()
 
     async def _play_track(self, track: Track) -> None:
+        stream, info = await prepare_stream(track)   # спершу звук, і лише потім підключення до голосового
+        await self._ensure_connected()
         vc = self.vc
-        if vc is None or not vc.is_connected():
-            raise MusicError("Бот не подключён к голосовому каналу.")
-        await resolve_track(track)
-        stream, info = await get_stream_url(track.stream_page)
         if not track.duration and info.get("duration"):
             track.duration = int(info["duration"])
         if not track.thumbnail and info.get("thumbnail"):
