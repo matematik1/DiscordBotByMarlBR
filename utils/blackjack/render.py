@@ -335,6 +335,14 @@ def render_state(game) -> Image.Image:
                       active=game.active if game.phase != "done" else None)
 
 
+def render_result(game, dealer_count: int | None = None, tags: bool = False) -> Image.Image:
+    """Стіл у кінці гри: усі карти відкриті. dealer_count: скільки карт дилера показати (хід дилера по одній),
+    tags: підписи результату над руками гравця."""
+    dealer = game.dealer if dealer_count is None else game.dealer[:dealer_count]
+    return draw_scene(dealer, False, game_hands(game), active=None,
+                      tags=[h.result for h in game.hands] if tags else None)
+
+
 def to_png(img: Image.Image) -> io.BytesIO:
     buf = io.BytesIO()
     img.convert("RGB").save(buf, "PNG")
@@ -566,7 +574,7 @@ def _explosion(slots: list[tuple[int, int]], t: float, seed: int = 11) -> Image.
     return layer
 
 
-def finish_animation(game, banner_text: str | None = None) -> tuple[io.BytesIO, float]:
+def finish_animation(game, banner_text: str | None = None, hold_ms: int = 3500) -> tuple[io.BytesIO, float]:
     """Універсальний фінал без жодних значень на картах (однакова картинка для будь-яких комбінацій).
 
     Перемога: карти дилера вибухають. Поразка: вибухають карти гравця. Нічия: стрічка без вибуху.
@@ -625,5 +633,5 @@ def finish_animation(game, banner_text: str | None = None) -> tuple[io.BytesIO, 
     for s in range(steps, steps + (8 if outcome == "win" else 2)):
         frames.append(_overlay(base, outcome, 1.0, s, confetti, banner_text))
         durs.append(70)
-    durs[-1] = 3500
+    durs[-1] = hold_ms
     return _to_gif(frames, durs), sum(durs) / 1000

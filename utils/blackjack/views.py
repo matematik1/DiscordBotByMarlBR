@@ -4,11 +4,12 @@ import logging
 
 import disnake
 
-from utils.config import BLACKJACK_TURN_TIMEOUT
+from utils.config import (BLACKJACK_DEALER_PAUSE, BLACKJACK_DELETE_AFTER, BLACKJACK_GIF_AFTER,
+                          BLACKJACK_RESULT_PAUSE, BLACKJACK_TURN_TIMEOUT)
 from utils.economy.currency import fmt_money
 from utils.storage import get_user_money, try_spend_money
 from . import game_flow as flow
-from .logic import DONE, INSURANCE, Game
+from .logic import DONE, INSURANCE, Game, hand_value
 
 log = logging.getLogger(__name__)
 
@@ -112,16 +113,55 @@ class BlackjackView(disnake.ui.View):
         await self.message.edit(embed=embed, file=file, attachments=[], view=self)
 
     async def finish(self, timed_out: bool = False) -> None:
+        """Кінець гри: виплата, потім показ: ходи дилера, фінальна картинка, GIF, прибирання GIF, видалення."""
         g = self.game
         self.stop()
-        flow.pay_out(g, self.member)
+        flow.pay_out(g, self.member)                 # гроші нараховуємо першими: далі лише показ
         self.active_games.pop(self.member.id, None)
-        gif = await flow.render_finish_gif(g)
-        file = gif or await flow.render_png(g)
-        status = "⏰ Время вышло: автоматический «Стоп»." if timed_out else None
-        embed = flow.build_embed(g, self.member, file.filename, status)
-        embed.set_footer(text=f"Баланс: {self.balance()} монет")
+        try:
+            await self._outro(timed_out)
+        except Exception:
+            log.exception("blackjack: помилка показу фіналу")
+        await asyncio.sleep(BLACKJACK_DELETE_AFTER)
+        try:
+            await self.message.delete()
+        except disnake.HTTPException:                # уже видалене вручну або немає прав: не страшно
+            pass
+
+    async def _edit(self, embed: disnake.Embed, file: disnake.File) -> None:
         await self.message.edit(embed=embed, file=file, attachments=[], view=None)
+
+    async def _outro(self, timed_out: bool) -> None:
+        g, member = self.game, self.member
+        # 1) дилер відкриває закриту карту, потім добирає по одній карті
+        first = len(g.dealer) - len(g.dealer_drawn)
+        for count, text in [(first, "🂠 Дилер открывает карту...")] + [
+                (first + i + 1, "🃏 Дилер берёт карту...") for i in range(len(g.dealer_drawn))]:
+            png = await flow.render_result_png(g, count)
+            file = flow.png_file(png)
+            await self._edit(flow.dealer_embed(g, member, file.filename, count, text), file)
+            await asyncio.sleep(BLACKJACK_DEALER_PAUSE)
+        # 2) фінальна картинка з усіма картами та результатом
+        png = await flow.render_result_png(g, None, tags=True)
+        status = "⏰ Время вышло: автоматический «Стоп»." if timed_out else None
+
+        def final_embed(file: disnake.File) -> disnake.Embed:
+            embed = flow.build_embed(g, member, file.filename, status)
+            embed.description += f"\nДилер: {hand_value(g.dealer)[0]}"
+            embed.set_footer(text=f"Баланс: {self.balance()} монет")
+            return embed
+
+        file = flow.png_file(png)
+        await self._edit(final_embed(file), file)
+        # 3) через 1-2 с GIF результату, потім GIF прибираємо (лишається картинка з результатом)
+        gif = await flow.render_finish_gif(g)
+        if gif:
+            await asyncio.sleep(BLACKJACK_RESULT_PAUSE)
+            gif_file, duration = gif
+            await self._edit(final_embed(gif_file), gif_file)
+            await asyncio.sleep(duration + BLACKJACK_GIF_AFTER)
+            file = flow.png_file(png)
+            await self._edit(final_embed(file), file)
 
     async def on_timeout(self) -> None:
         g = self.game

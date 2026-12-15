@@ -1,5 +1,6 @@
 """З'єднує правила, економіку та картинки: ембед стану, виплати, показ анімацій."""
 import asyncio
+import io
 import logging
 
 import disnake
@@ -29,11 +30,11 @@ def pay_out(game: Game, member) -> None:
         add_user_money(member.id, game.payout_total, member.display_name)
 
 
-def hand_lines(game: Game) -> str:
+def hand_lines(game: Game, show_result: bool = True) -> str:
     lines = []
     for i, h in enumerate(game.hands, 1):
         name = f"Рука {i}" if len(game.hands) > 1 else "Рука"
-        res = f" · **{RESULT_TEXT[h.result]}**" if h.result else ""
+        res = f" · **{RESULT_TEXT[h.result]}**" if (h.result and show_result) else ""
         extra = " (удвоено)" if h.doubled else ""
         lines.append(f"{name}: {hand_value(h.cards)[0]} · ставка {fmt_money(h.bet)}{extra}{res}")
     return "\n".join(lines)
@@ -76,6 +77,25 @@ def game_timeout_text() -> str:
     return f"{BLACKJACK_TURN_TIMEOUT} с"
 
 
+def dealer_embed(game: Game, member, image_name: str, dealer_count: int, text: str) -> disnake.Embed:
+    """Embed для ходів дилера: руки гравця без результату, очки дилера з тими картами, що вже відкриті."""
+    shown = game.dealer[:dealer_count]
+    desc = f"{hand_lines(game, show_result=False)}\nДилер: {hand_value(shown)[0]}\n\n{text}"
+    embed = disnake.Embed(title="🃏 Блэкджек", description=desc, color=disnake.Color.from_rgb(*COLORS["playing"]))
+    embed.set_image(url=f"attachment://{image_name}")
+    embed.set_author(name=member.display_name, icon_url=member.display_avatar.url)
+    return embed
+
+
+def png_file(data: bytes) -> disnake.File:
+    """Новий File з готових байтів PNG (щоразу з унікальним іменем)."""
+    return disnake.File(io.BytesIO(data), filename=_fname("png"))
+
+
+async def render_result_png(game: Game, dealer_count: int | None = None, tags: bool = False) -> bytes:
+    return (await asyncio.to_thread(lambda: render.to_png(render.render_result(game, dealer_count, tags)).getvalue()))
+
+
 async def render_png(game: Game) -> disnake.File:
     buf = await asyncio.to_thread(lambda: render.to_png(render.render_state(game)))
     return disnake.File(buf, filename=_fname("png"))
@@ -92,13 +112,13 @@ async def render_deal_gif(game: Game) -> tuple[disnake.File, float] | None:
     return disnake.File(buf, filename=_fname("gif")), dur
 
 
-async def render_finish_gif(game: Game) -> disnake.File | None:
-    """GIF підсумку або (за вимкнених анімацій / помилки) None: тоді показується статична картинка."""
+async def render_finish_gif(game: Game) -> tuple[disnake.File, float] | None:
+    """(GIF підсумку, тривалість у с) або None (анімації вимкнені / помилка): тоді просто лишається картинка."""
     if not BLACKJACK_ANIMATIONS:
         return None
     try:
-        buf, _ = await asyncio.to_thread(render.finish_animation, game)
+        buf, duration = await asyncio.to_thread(render.finish_animation, game, None, 600)
     except Exception:
         log.exception("blackjack: не вдалось намалювати фінальну анімацію")
         return None
-    return disnake.File(buf, filename=_fname("gif"))
+    return disnake.File(buf, filename=_fname("gif")), duration
