@@ -11,7 +11,7 @@ from utils.config import (
     AUCTION_COMMISSION_PERCENT, AUCTION_DURATION_HOURS, AUCTION_MAX_PER_USER, AUCTION_MIN_RARITY,
     AUCTION_MIN_STEP_PERCENT, CARD_BULK_MAX_DISCOUNT, CARD_BULK_STEP, CARD_CRAFT_COST, CARD_DAILY_COUNT,
     CARD_FOIL_CHANCE, CARD_FOIL_CRAFT_SAME_CHANCE, CARD_PACK_PRICE, CARD_PACK_SIZE, CARD_PREMIUM_PRICE,
-    CARD_TRADE_TIMEOUT, DLE_REWARD_COINS, DLE_REWARD_XP, NICKNAME_PRICE, POLL_PRICE, VERIFIED_DISCOUNT_PERCENT,
+    BLACKJACK_MAX_BET, BLACKJACK_MIN_BET, CARD_TRADE_TIMEOUT, DLE_REWARD_COINS, DLE_REWARD_XP, NICKNAME_PRICE, POLL_PRICE, VERIFIED_DISCOUNT_PERCENT,
     XP_BOOST_MULTIPLIER,
 )
 
@@ -77,6 +77,21 @@ SECTIONS: dict[str, dict] = {
             ]),
         ],
         "tip": "Выигранные паки лежат в запасе, откройте их через `/cards open`.",
+    },
+    "blackjack": {
+        "emoji": "🃏", "title": "Блэкджек и радуга",
+        "blurb": "Блэкджек на монеты и команда /rainbow",
+        "intro": f"Блэкджек со ставками **{BLACKJACK_MIN_BET}-{BLACKJACK_MAX_BET}** монет: стол с картами и анимациями, управление кнопками.",
+        "fields": [
+            ("🃏 Игра", [
+                ("/blackjack <ставка>", "сыграть в блэкджек (`!blackjack 500`, `!bj 500`)"),
+                ("Кнопки", "Взять, Стоп, Удвоить, Сплит, Страховка (если у дилера туз), Сдаться"),
+            ]),
+            ("🌈 Радуга", [
+                ("/rainbow", "получить роль и радужный аватар (`!rainbow`)"),
+            ]),
+        ],
+        "tip": "Блэкджек платит 3:2, дилер стоит на 17, ничья возвращает ставку.",
     },
     "quests": {
         "emoji": "📜", "title": "Квесты недели",
@@ -209,12 +224,12 @@ SECTIONS: dict[str, dict] = {
 }
 
 # Порядок розділів у меню
-SECTION_ORDER = ["cards", "wheel", "quests", "economy", "exp", "dota", "play", "duel", "sound", "adm"]
+SECTION_ORDER = ["cards", "wheel", "blackjack", "quests", "economy", "exp", "dota", "play", "duel", "sound", "adm"]
 
 # Аліаси для `!help <розділ>`
 SECTION_ALIASES = {
     "card": "cards", "pack": "cards", "packs": "cards", "auction": "cards", "карточки": "cards", "карты": "cards",
-    "wheel": "wheel", "fortune": "wheel", "quests": "quests", "quest": "quests", "квесты": "quests", "колесо": "wheel", "shop": "economy", "balance": "economy", "bal": "economy", "pay": "economy", "dle": "economy", "магазин": "economy",
+    "wheel": "wheel", "fortune": "wheel", "quests": "quests", "quest": "quests", "квесты": "quests", "колесо": "wheel", "bj": "blackjack", "rainbow": "blackjack", "блэкджек": "blackjack", "радуга": "blackjack", "shop": "economy", "balance": "economy", "bal": "economy", "pay": "economy", "dle": "economy", "магазин": "economy",
     "rank": "exp", "top": "exp", "lvl": "exp", "xp": "exp", "опыт": "exp",
     "d": "dota", "p": "play", "party": "play", "du": "duel", "s": "sound", "a": "adm", "admin": "adm",
 }
