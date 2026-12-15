@@ -448,7 +448,7 @@ def _pieces() -> list[tuple[Image.Image, int, int]]:
 @lru_cache(maxsize=1)
 def _pieces_cached() -> list[tuple[Image.Image, int, int]]:
     back, out = _card_back(), []
-    cols, rows = 3, 4
+    cols, rows = 6, 8
     pw, ph = CARD_W // cols, CARD_H // rows
     for r in range(rows):
         for c in range(cols):
@@ -457,41 +457,57 @@ def _pieces_cached() -> list[tuple[Image.Image, int, int]]:
 
 
 def _explosion(slots: list[tuple[int, int]], t: float, seed: int = 11) -> Image.Image:
-    """Прозорий шар вибуху карт у позиціях slots; t∈[0,1] - прогрес. Шматки сорочок, спалах та іскри."""
+    """Ефектний вибух карт у позиціях slots; t∈[0,1]: спалах, ударна хвиля, дим, шматки сорочок та іскри."""
     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(layer)
     rnd = random.Random(seed)
-    fade = max(0.0, 1 - max(0.0, t - 0.35) / 0.65)           # шматки зникають у другій половині
+    fade = max(0.0, 1 - max(0.0, t - 0.5) / 0.5)             # шматки зникають у другій половині
     for sx, sy in slots:
         cx, cy = sx + CARD_W / 2, sy + CARD_H / 2
-        if t < 0.35:                                          # спалах
-            k = t / 0.35
-            r = 20 + 70 * k
-            d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 210, 90, int(200 * (1 - k))))
-            r2 = r * 0.55
-            d.ellipse([cx - r2, cy - r2, cx + r2, cy + r2], fill=(255, 250, 220, int(230 * (1 - k))))
+        # дим: сірі кола, що ростуть і тануть
+        for _ in range(5):
+            a = rnd.uniform(0, 6.28)
+            dist = rnd.uniform(10, 50) * t
+            r = 22 + 55 * t * rnd.uniform(0.6, 1.2)
+            x, y = cx + math.cos(a) * dist, cy + math.sin(a) * dist - 25 * t
+            d.ellipse([x - r, y - r, x + r, y + r], fill=(70, 60, 60, int(95 * max(0.0, 1 - t) * min(1.0, t * 5))))
+        # спалах: оранжево-білий, швидко згасає
+        if t < 0.4:
+            k = t / 0.4
+            for r, col, al in ((30 + 130 * k, (255, 150, 40), 190), (20 + 90 * k, (255, 215, 90), 230),
+                               (10 + 50 * k, (255, 255, 235), 255)):
+                d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=col + (int(al * (1 - k)),))
+        # ударна хвиля
+        if t < 0.7:
+            k = t / 0.7
+            r = 15 + 190 * _ease(k)
+            d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=(255, 235, 170, int(230 * (1 - k))),
+                      width=max(1, int(9 * (1 - k))))
+        # шматки сорочки
         for piece, ox, oy in _pieces():
             px, py = sx + ox + piece.width / 2, sy + oy + piece.height / 2
             dx, dy = px - cx, py - cy
-            speed = rnd.uniform(5.0, 9.0)
-            ang = rnd.uniform(-1, 1)
-            vx = dx * 0.07 * speed + rnd.uniform(-30, 30) * 0.1
-            vy = dy * 0.07 * speed - rnd.uniform(0, 14)
-            tt = t * 14
-            x = px + vx * tt * 3.2
-            y = py + vy * tt * 3.2 + 0.5 * 1.1 * tt * tt * 3.2
-            rot = ang * 400 * t
-            spr = piece.rotate(rot, expand=True, resample=Image.BICUBIC)
+            norm = math.hypot(dx, dy) or 1.0
+            speed = rnd.uniform(14, 30)
+            ang = rnd.uniform(-0.5, 0.5)
+            vx = dx / norm * speed + math.cos(ang) * rnd.uniform(-3, 3)
+            vy = dy / norm * speed - rnd.uniform(4, 14)
+            tt = t * 12
+            x = px + vx * tt
+            y = py + vy * tt + 0.5 * 1.6 * tt * tt
+            spr = piece.rotate(rnd.uniform(-1, 1) * 900 * t, expand=True, resample=Image.BICUBIC)
             if fade < 1:
                 spr.putalpha(spr.getchannel("A").point(lambda a, f=fade: int(a * f)))
             if fade > 0:
                 layer.alpha_composite(spr, (int(x - spr.width / 2), int(y - spr.height / 2)))
-        for _ in range(7):                                    # іскри
+        # іскри з хвостами
+        for _ in range(26):
             a = rnd.uniform(0, 6.28)
-            v = rnd.uniform(40, 130)
-            sx2, sy2 = cx + math.cos(a) * v * t * 1.6, cy + math.sin(a) * v * t * 1.6 + 30 * t * t
-            r = 4 * (1 - t) + 1
-            d.ellipse([sx2 - r, sy2 - r, sx2 + r, sy2 + r], fill=(255, 220, 120, int(255 * (1 - t))))
+            v = rnd.uniform(90, 260)
+            x1, y1 = cx + math.cos(a) * v * t, cy + math.sin(a) * v * t + 70 * t * t
+            x0, y0 = cx + math.cos(a) * v * max(0.0, t - 0.08), cy + math.sin(a) * v * max(0.0, t - 0.08) + 70 * max(0.0, t - 0.08) ** 2
+            col = rnd.choice([(255, 235, 140), (255, 170, 60), (255, 255, 255)])
+            d.line([(x0, y0), (x1, y1)], fill=col + (int(255 * (1 - t)),), width=max(1, int(4 * (1 - t))))
     return layer
 
 
@@ -499,7 +515,7 @@ def finish_animation(game, banner_text: str | None = None) -> tuple[io.BytesIO, 
     """Універсальний фінал без жодних значень на картах (однакова картинка для будь-яких комбінацій).
 
     Перемога: карти дилера вибухають. Поразка: вибухають карти гравця. Нічия: стрічка без вибуху.
-    banner_text - короткий підпис під заголовком, наприклад «+250 монет».
+    banner_text - необов'язковий підпис під заголовком (у боті не передається: суми не показуємо).
     """
     n_h = len(game.hands)
     hands = [{"cards": list(h.cards), "bet": h.bet} for h in game.hands]
@@ -517,7 +533,8 @@ def finish_animation(game, banner_text: str | None = None) -> tuple[io.BytesIO, 
     frames.append(full)
     durs.append(600)
     confetti = _confetti(46, seed=7)
-    steps = 12
+    rnd_shake = random.Random(5)
+    steps = 16
     for s in range(steps):                                    # вибух (лише при перемозі/поразці)
         t = (s + 1) / steps
         if outcome == "win":
@@ -528,8 +545,13 @@ def finish_animation(game, banner_text: str | None = None) -> tuple[io.BytesIO, 
             base, slots = full, []
         if slots:
             base = Image.alpha_composite(base, _explosion(slots, t))
-        frames.append(_overlay(base, outcome, min(1.0, max(0.0, (s - 2) / 5)), s, confetti, banner_text))
-        durs.append(60)
+        frame = _overlay(base, outcome, min(1.0, max(0.0, (s - 4) / 5)), s, confetti, banner_text)
+        if slots and s < 7:                                   # струс екрана, що згасає
+            amp = 12 * (1 - s / 7)
+            dx, dy = rnd_shake.uniform(-amp, amp), rnd_shake.uniform(-amp, amp)
+            frame = frame.transform(frame.size, Image.AFFINE, (1, 0, -dx, 0, 1, -dy))
+        frames.append(frame)
+        durs.append(55)
     # завершальні кадри: стрічка тримається, конфетті падає / тінь
     if outcome == "win":
         base = scene([], hands)

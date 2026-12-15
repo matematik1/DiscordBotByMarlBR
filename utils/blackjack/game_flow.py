@@ -76,14 +76,6 @@ def game_timeout_text() -> str:
     return f"{BLACKJACK_TURN_TIMEOUT} с"
 
 
-def banner_text(game: Game) -> str:
-    if game.net > 0:
-        return f"+{game.net} монет"
-    if game.net < 0:
-        return f"-{-game.net} монет"
-    return "ставка возвращена"
-
-
 async def render_png(game: Game) -> disnake.File:
     buf = await asyncio.to_thread(lambda: render.to_png(render.render_state(game)))
     return disnake.File(buf, filename=_fname("png"))
@@ -105,7 +97,7 @@ async def render_finish_gif(game: Game) -> disnake.File | None:
     if not BLACKJACK_ANIMATIONS:
         return None
     try:
-        buf, _ = await asyncio.to_thread(render.finish_animation, game, banner_text(game))
+        buf, _ = await asyncio.to_thread(render.finish_animation, game)
     except Exception:
         log.exception("blackjack: не вдалось намалювати фінальну анімацію")
         return None
