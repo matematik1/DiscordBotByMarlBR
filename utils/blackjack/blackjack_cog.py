@@ -84,6 +84,14 @@ class BlackjackCog(commands.Cog):
             else:
                 await view.abort("⚠️ Не удалось начать игру. Ставка возвращена.")
 
+    def _partial_message(self, channel, channel_id: int, message_id: int) -> disnake.PartialMessage:
+        """PartialMessage для редагування ботом. Якщо канал не в кеші (PartialMessageable без типу),
+        підставляємо канал із явним типом, інакше disnake кидає TypeError."""
+        usable = (disnake.TextChannel, disnake.VoiceChannel, disnake.StageChannel, disnake.Thread)
+        if not isinstance(channel, usable):
+            channel = self.bot.get_partial_messageable(channel_id, type=disnake.ChannelType.text)
+        return channel.get_partial_message(message_id)
+
     # ---------- слеш ----------
     @commands.slash_command(name="blackjack", description=f"Блэкджек: ставка {BLACKJACK_MIN_BET}-{BLACKJACK_MAX_BET} монет")
     @commands.guild_only()
@@ -103,8 +111,7 @@ class BlackjackCog(commands.Cog):
             return await inter.edit_original_response(**kw)
 
         def partial_of(message):
-            channel = self.bot.get_partial_messageable(inter.channel_id)
-            return channel.get_partial_message(message.id)
+            return self._partial_message(inter.channel, inter.channel_id, message.id)
 
         await self._play(inter.author, bet, send, partial_of)
 
