@@ -50,6 +50,8 @@ class UpdateModal(disnake.ui.Modal):
         super().__init__(title="Анонс обновления бота", components=components, custom_id="adm_update_modal")
 
     async def callback(self, inter: disnake.ModalInteraction):
+        # Одразу відкладаємо відповідь: інакше інтеракція спливає через 3 с (10062)
+        await inter.response.defer(ephemeral=True)
         embed = disnake.Embed(
             title="Бот обновился!",
             color=disnake.Color.blurple(),
@@ -61,7 +63,7 @@ class UpdateModal(disnake.ui.Modal):
                 embed.add_field(name=title, value=bullets[:FIELD_LIMIT], inline=False)
 
         if not embed.fields:
-            await inter.response.send_message("❌ Заполни хотя бы одну секцию.", ephemeral=True)
+            await inter.edit_original_response(content="❌ Заполни хотя бы одну секцию.")
             return
 
         embed.set_footer(text="MarlBR Bot")
@@ -73,12 +75,12 @@ class UpdateModal(disnake.ui.Modal):
                 allowed_mentions=disnake.AllowedMentions(everyone=True, users=False, roles=False),
             )
         except disnake.Forbidden:
-            await inter.response.send_message("❌ У бота нет прав писать в этот канал.", ephemeral=True)
+            await inter.edit_original_response(content="❌ У бота нет прав писать в этот канал.")
             return
         except disnake.HTTPException as e:
-            await inter.response.send_message(f"❌ Не удалось отправить сообщение: {e}", ephemeral=True)
+            await inter.edit_original_response(content=f"❌ Не удалось отправить сообщение: {e}")
             return
-        await inter.response.send_message(f"✅ Анонс отправлен в <#{self.channel.id}>.", ephemeral=True)
+        await inter.edit_original_response(content=f"✅ Анонс отправлен в <#{self.channel.id}>.")
 
 
 async def handle_update(inter: disnake.ApplicationCommandInteraction, bot: disnake.Client, channel_id: str):
