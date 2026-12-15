@@ -4,6 +4,7 @@ from utils.help import build_section_embed
 
 from utils.commands.adm.subcom.bot_cmd import handle_restart, handle_close
 from utils.commands.adm.subcom.exp_cmd import handle_give_exp, handle_set_lvl
+from utils.commands.adm.subcom.money_cmd import handle_give_money, handle_take_money
 from utils.commands.adm.subcom.sync_cmd import handle_sync_roles
 from utils.commands.sound.subcom.admin_mixer_cmd import handle_admin_mixer
 from utils.commands.adm.subcom.clear_cmd import handle_clear
@@ -72,6 +73,26 @@ class AdmCog(commands.Cog):
                 return
 
             await handle_give_exp(ctx, target, amount)
+            return
+
+        # 7b. Видача/забирання монет: !adm give_money @user 500 (мінус — забрати), !adm take_money @user 500
+        if act in ("give_money", "givemoney", "money", "take_money", "takemoney"):
+            take = act in ("take_money", "takemoney")
+            if not ctx.message.mentions or len(args) < 1:
+                await ctx.send(f"❌ Usage: `!adm {'take_money' if take else 'give_money'} <@user> <amount>`")
+                return
+            target = ctx.message.mentions[0]
+            try:
+                amount_str = [arg for arg in args if not arg.startswith("<@")][0]
+                amount = int(amount_str)
+            except (IndexError, ValueError):
+                await ctx.send("❌ Please provide a valid integer amount of coins!")
+                return
+
+            if take:
+                await handle_take_money(ctx, target, amount)
+            else:
+                await handle_give_money(ctx, target, amount)
             return
 
         # 8. Встановлення рівня: !adm set_lvl @user 10

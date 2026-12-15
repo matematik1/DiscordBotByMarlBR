@@ -3,6 +3,7 @@ from disnake.ext import commands
 
 from .subcom.bot_cmd import handle_restart, handle_close
 from .subcom.exp_cmd import handle_give_exp, handle_set_lvl
+from .subcom.money_cmd import handle_give_money, handle_take_money
 from .subcom.sync_cmd import handle_sync_roles
 from utils.slash_commands.sound.subcom.admin_mixer_cmd import handle_admin_mixer
 from utils.slash_commands.adm.subcom.clear_cmd import handle_clear
@@ -31,6 +32,26 @@ class AdmSlashCog(commands.Cog):
         amount: int = commands.Param(description="Сколько XP")
     ):
         await handle_give_exp(inter, user, amount)
+
+    # 1b. /adm give_money <user> <amount> (отрицательное число забирает монеты)
+    @adm.sub_command(name="give_money", description="Выдать или забрать монеты (отрицательное число = забрать)")
+    async def give_money(
+        self,
+        inter: disnake.ApplicationCommandInteraction,
+        user: disnake.Member = commands.Param(description="Участник сервера"),
+        amount: int = commands.Param(description="Сколько монет (отрицательное — забрать)")
+    ):
+        await handle_give_money(inter, user, amount)
+
+    # 1c. /adm take_money <user> <amount>
+    @adm.sub_command(name="take_money", description="Забрать монеты у участника (баланс не уйдёт ниже 0)")
+    async def take_money(
+        self,
+        inter: disnake.ApplicationCommandInteraction,
+        user: disnake.Member = commands.Param(description="Участник сервера"),
+        amount: int = commands.Param(description="Сколько монет забрать")
+    ):
+        await handle_take_money(inter, user, amount)
 
     # 2. /adm set_lvl <user> <level>
     @adm.sub_command(name="set_lvl", description="Установить точный уровень")
