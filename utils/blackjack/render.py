@@ -268,8 +268,9 @@ def _flip_sprite(back_progress: float, face: Card) -> Image.Image:
 def draw_scene(dealer: list[Card], hide_hole: bool, hands: list[dict], active: int | None = None,
                flying: list[tuple[Image.Image, tuple[float, float]]] | None = None,
                flip: float | None = None, tags: list[str | None] | None = None,
-               show_deck: bool = True) -> Image.Image:
-    """Малює стіл. hands = [{"cards": [...], "bet": int}]. flip∈[0,1]: розворот закритої карти дилера."""
+               show_deck: bool = True, facedown: bool = False) -> Image.Image:
+    """Малює стіл. hands = [{"cards": [...], "bet": int}]. flip∈[0,1]: розворот закритої карти дилера.
+    facedown=True: усі карти сорочкою, без очок (для універсальних GIF без конкретних комбінацій)."""
     img = _table().convert("RGBA")
     if show_deck:
         _deck_stack(img)
@@ -284,11 +285,12 @@ def draw_scene(dealer: list[Card], hide_hole: bool, hands: list[dict], active: i
                 spr = _flip_sprite(flip, card)
                 img.alpha_composite(spr, (int(x + (CARD_W + 2 * SHADOW - spr.width) / 2) - SHADOW, DEALER_TOP - SHADOW))
             else:
-                _paste(img, sprite(None if (i == 1 and hide_hole) else card), x, DEALER_TOP)
+                _paste(img, sprite(None if (facedown or (i == 1 and hide_hole)) else card), x, DEALER_TOP)
         shown = dealer[:1] if hide_hole and flip is None else dealer
         total, _soft = hand_value(shown)
         label = str(total) if not (hide_hole and flip is None) else f"{total} + ?"
-        _pill(img, W // 2, DEALER_TOP + CARD_H + 10, [("ДИЛЕР", (200, 220, 210)), (label, (255, 255, 255))])
+        parts = [("ДИЛЕР", (200, 220, 210))] + ([] if facedown else [(label, (255, 255, 255))])
+        _pill(img, W // 2, DEALER_TOP + CARD_H + 10, parts)
 
     # руки гравця
     for i, hand in enumerate(hands):
@@ -300,12 +302,13 @@ def draw_scene(dealer: list[Card], hide_hole: bool, hands: list[dict], active: i
             d.rounded_rectangle([xs[0] - 12, PLAYER_TOP - 12, xs[0] + total_w + 12, PLAYER_TOP + CARD_H + 12],
                                 radius=16, outline=GOLD + (230,), width=3, fill=(255, 220, 120, 22))
         for x, card in zip(xs, cards):
-            _paste(img, sprite(card), x, PLAYER_TOP)
+            _paste(img, sprite(None if facedown else card), x, PLAYER_TOP)
         if cards:
             total, soft = hand_value(cards)
             val = f"{total - 10}/{total}" if soft and total < 21 else str(total)
-            _pill(img, cx, PLAYER_TOP + CARD_H + 10, [("ИГРОК" if n_h == 1 else f"РУКА {i + 1}", (200, 220, 210)),
-                                                       (val, (255, 255, 255))], bet=hand["bet"])
+            parts = [("ИГРОК" if n_h == 1 else f"РУКА {i + 1}", (200, 220, 210))] + (
+                [] if facedown else [(val, (255, 255, 255))])
+            _pill(img, cx, PLAYER_TOP + CARD_H + 10, parts, bet=hand["bet"])
         tag = tags[i] if tags and i < len(tags) else None
         if tag:
             f = _font(16)
@@ -347,7 +350,7 @@ def _ease(t: float) -> float:
 def _to_gif(frames: list[Image.Image], durations: list[int]) -> io.BytesIO:
     """Один глобальний палітровий набір для всіх кадрів: менше мерехтіння й менший файл."""
     rgb = [f.convert("RGB") for f in frames]
-    picks = [rgb[0], rgb[len(rgb) // 2], rgb[-1]]
+    picks = [rgb[0], rgb[len(rgb) // 6], rgb[len(rgb) // 3], rgb[len(rgb) // 2], rgb[-1]]
     sample = Image.new("RGB", (W, H * len(picks)))
     for i, p in enumerate(picks):
         sample.paste(p, (0, i * H))
@@ -379,14 +382,15 @@ def deal_animation(game) -> tuple[io.BytesIO, float]:
     for who, idx in order:
         n = idx + 1
         target = card_slot("player", n, idx) if who == "p" else card_slot("dealer", n, idx)
-        face = None if (who == "d" and idx == 1) else (final_p[idx] if who == "p" else final_d[idx])
+        face = None   # універсальна анімація: усі карти сорочкою, без значень
         for s in range(1, steps + 1):
             fl = [_fly(sprite(face), start, target, s / steps)]
-            frames.append(draw_scene(d_cards, False, [{"cards": p_cards, "bet": game.hands[0].bet}], flying=fl))
+            frames.append(draw_scene(d_cards, False, [{"cards": p_cards, "bet": game.hands[0].bet}], flying=fl,
+                                     facedown=True))
             durs.append(45)
         (p_cards if who == "p" else d_cards).append(final_p[idx] if who == "p" else final_d[idx])
     # дилер: друга карта лежить сорочкою
-    frames.append(draw_scene(d_cards, True, [{"cards": p_cards, "bet": game.hands[0].bet}]))
+    frames.append(draw_scene(d_cards, True, [{"cards": p_cards, "bet": game.hands[0].bet}], facedown=True))
     durs.append(500)
     return _to_gif(frames, durs), sum(durs) / 1000
 
@@ -436,46 +440,190 @@ def _overlay(img: Image.Image, outcome: str, p: float, step: int, confetti: list
     return Image.alpha_composite(img, layer)
 
 
-def finish_animation(game, banner_text: str | None = None) -> tuple[io.BytesIO, float]:
-    """Фінал: розкриття закритої карти, добір дилера, стрічка підсумку та конфетті (win) / тінь (lose, push).
+def _pieces() -> list[tuple[Image.Image, int, int]]:
+    """Сорочка карти, порізана на шматки (кеш): (картинка, зсув x, зсув y)."""
+    return _pieces_cached()
 
-    banner_text - короткий підпис під заголовком, наприклад «+250 монет».
+
+@lru_cache(maxsize=1)
+def _pieces_cached() -> list[tuple[Image.Image, int, int]]:
+    back, out = _card_back(), []
+    cols, rows = 6, 8
+    pw, ph = CARD_W // cols, CARD_H // rows
+    for r in range(rows):
+        for c in range(cols):
+            out.append((back.crop((c * pw, r * ph, (c + 1) * pw, (r + 1) * ph)), c * pw, r * ph))
+    return out
+
+
+@lru_cache(maxsize=1)
+def _big_pieces() -> list[tuple[Image.Image, int, int]]:
+    """Великі уламки (3×4) на додачу до дрібних: сорочка карти у два масштаби дає «густіший» вибух."""
+    back, out = _card_back(), []
+    for r in range(4):
+        for c in range(3):
+            out.append((back.crop((c * 32, r * 33, (c + 1) * 32, (r + 1) * 33)), c * 32, r * 33))
+    return out
+
+
+def _glow(d: ImageDraw.ImageDraw, cx: float, cy: float, r: float, color: tuple, alpha: int, layers: int = 5) -> None:
+    """М'яке світіння з кількох концентричних кіл."""
+    for i in range(layers):
+        k = 1 - i / layers
+        rr = r * k
+        d.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], fill=color + (int(alpha * (1 - k * 0.55) / layers * 2.2),))
+
+
+def _scorch(slots: list[tuple[int, int]], k: float = 1.0) -> Image.Image:
+    """Обпалена пляма на сукні в місці вибуху (лишається після нього)."""
+    layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    for sx, sy in slots:
+        cx, cy = sx + CARD_W / 2, sy + CARD_H / 2
+        for r, al in ((95, 70), (70, 90), (45, 110)):
+            d.ellipse([cx - r * k, cy - r * k * 0.8, cx + r * k, cy + r * k * 0.8], fill=(10, 6, 4, int(al * k)))
+    return layer.filter(ImageFilter.GaussianBlur(9))
+
+
+def _explosion(slots: list[tuple[int, int]], t: float, seed: int = 11) -> Image.Image:
+    """Величезний вибух карт у позиціях slots; t∈[0,1].
+
+    Для кожної карти (з невеликою затримкою, щоб вибухи йшли серією): сліпучий спалах, вогняна куля, промені,
+    три ударні хвилі, дим, велика хмара уламків, іскри з хвостами та вуглинки, що падають.
     """
-    hands = game_hands(game)
-    dealer_final = list(game.dealer)
-    drawn = list(game.dealer_drawn)
-    base_dealer = dealer_final[:len(dealer_final) - len(drawn)]
-    tags = [h.result for h in game.hands]
+    layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    layer.alpha_composite(_scorch(slots, min(1.0, t * 2.2)))
+    for n, (sx, sy) in enumerate(slots):
+        tl = max(0.0, min(1.0, t * 1.3 - n * 0.07))      # місцевий час цього вибуху
+        if tl <= 0:
+            continue
+        rnd = random.Random(seed + n)
+        cx, cy = sx + CARD_W / 2, sy + CARD_H / 2
+        fade = max(0.0, 1 - max(0.0, tl - 0.55) / 0.45)
+        # дим
+        for _ in range(9):
+            a, dist = rnd.uniform(0, 6.28), rnd.uniform(10, 90) * tl
+            r = 30 + 95 * tl * rnd.uniform(0.6, 1.2)
+            x, y = cx + math.cos(a) * dist, cy + math.sin(a) * dist - 45 * tl
+            d.ellipse([x - r, y - r, x + r, y + r], fill=(55, 48, 48, int(110 * max(0.0, 1 - tl) * min(1.0, tl * 5))))
+        # промені
+        if tl < 0.6:
+            k = tl / 0.6
+            for i in range(16):
+                a = i * 6.2832 / 16 + tl * 1.4
+                half = 0.09
+                ln = (120 + 330 * k) * (1.0 if i % 2 else 0.6)
+                d.polygon([(cx, cy), (cx + math.cos(a - half) * ln, cy + math.sin(a - half) * ln),
+                           (cx + math.cos(a + half) * ln, cy + math.sin(a + half) * ln)],
+                          fill=(255, 225, 130, int(150 * (1 - k))))
+        # вогняна куля та сліпучий спалах
+        if tl < 0.5:
+            k = tl / 0.5
+            _glow(d, cx, cy, 60 + 210 * k, (255, 110, 20), int(230 * (1 - k)))
+            _glow(d, cx, cy, 40 + 140 * k, (255, 200, 70), int(255 * (1 - k)))
+            _glow(d, cx, cy, 20 + 80 * k, (255, 255, 240), int(255 * (1 - k * k)))
+        # ударні хвилі (три кільця з різною швидкістю)
+        for j, (speed, width, col) in enumerate(((1.0, 12, (255, 240, 190)), (0.75, 8, (255, 170, 70)),
+                                                  (0.55, 5, (255, 255, 255)))):
+            k = tl / 0.8
+            if k < 1:
+                r = 20 + 360 * speed * _ease(k)
+                d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=col + (int(240 * (1 - k)),),
+                          width=max(1, int(width * (1 - k))))
+        # уламки: дрібні й великі, летять до країв екрана
+        for pieces, spd in ((_pieces(), (18, 42)), (_big_pieces(), (10, 26))):
+            for piece, ox, oy in pieces:
+                px, py = sx + ox + piece.width / 2, sy + oy + piece.height / 2
+                dx, dy = px - cx, py - cy
+                norm = math.hypot(dx, dy) or 1.0
+                speed = rnd.uniform(*spd)
+                vx, vy = dx / norm * speed + rnd.uniform(-4, 4), dy / norm * speed - rnd.uniform(6, 20)
+                tt = tl * 12
+                x, y = px + vx * tt, py + vy * tt + 0.5 * 2.0 * tt * tt
+                rot = rnd.uniform(-1, 1) * 1100 * tl
+                spr = piece.rotate(rot, expand=True, resample=Image.BICUBIC)
+                if fade < 1:
+                    spr.putalpha(spr.getchannel("A").point(lambda a, f=fade: int(a * f)))
+                if fade > 0:
+                    layer.alpha_composite(spr, (int(x - spr.width / 2), int(y - spr.height / 2)))
+        # іскри з хвостами (три кольори, летять далеко)
+        for _ in range(60):
+            a, v = rnd.uniform(0, 6.28), rnd.uniform(140, 520)
+            g = 90 * tl * tl
+            x1, y1 = cx + math.cos(a) * v * tl, cy + math.sin(a) * v * tl + g
+            t0 = max(0.0, tl - 0.1)
+            x0, y0 = cx + math.cos(a) * v * t0, cy + math.sin(a) * v * t0 + 90 * t0 * t0
+            col = rnd.choice([(255, 240, 150), (255, 160, 50), (255, 255, 255), (255, 90, 30)])
+            d.line([(x0, y0), (x1, y1)], fill=col + (int(255 * (1 - tl)),), width=max(1, int(5 * (1 - tl))))
+        # вуглинки, що повільно падають
+        for _ in range(30):
+            a, v = rnd.uniform(0, 6.28), rnd.uniform(30, 190)
+            x = cx + math.cos(a) * v * tl + math.sin(tl * 9 + a) * 6
+            y = cy + math.sin(a) * v * tl * 0.8 + 140 * tl * tl
+            r = 3.5 * (1 - tl) + 1
+            d.ellipse([x - r, y - r, x + r, y + r], fill=(255, 190 + int(rnd.uniform(0, 60)), 70, int(255 * (1 - tl))))
+    return layer
+
+
+def finish_animation(game, banner_text: str | None = None) -> tuple[io.BytesIO, float]:
+    """Універсальний фінал без жодних значень на картах (однакова картинка для будь-яких комбінацій).
+
+    Перемога: карти дилера вибухають. Поразка: вибухають карти гравця. Нічия: стрічка без вибуху.
+    banner_text - необов'язковий підпис під заголовком (у боті не передається: суми не показуємо).
+    """
+    n_h = len(game.hands)
+    hands = [{"cards": list(h.cards), "bet": h.bet} for h in game.hands]
+    dealer = list(game.dealer)
+    outcome = game.outcome
+    d_slots = [card_slot("dealer", len(dealer), i) for i in range(len(dealer))]
+    p_slots = [card_slot("player", len(h["cards"]), i, n_h, hi) for hi, h in enumerate(hands)
+               for i in range(len(h["cards"]))]
     frames, durs = [], []
 
-    def scene(dealer, hide, **kw):
-        return draw_scene(dealer, hide, hands, active=None, **kw)
+    def scene(dl, hs):
+        return draw_scene(dl, False, hs, active=None, facedown=True)
 
-    frames.append(scene(base_dealer, True))
-    durs.append(500)
-    for s in range(1, 7):                               # розворот закритої карти
-        frames.append(scene(base_dealer, True, flip=s / 6))
-        durs.append(50)
-    frames.append(scene(base_dealer, False))
-    durs.append(450)
-    cur = list(base_dealer)
-    for card in drawn:                                  # добір дилера
-        n = len(cur) + 1
-        target = card_slot("dealer", n, n - 1)
-        old = cur
-        for s in range(1, 5):
-            frames.append(scene(old, False, flying=[_fly(sprite(card), DECK_POS, target, s / 4)]))
-            durs.append(45)
-        cur = old + [card]
-        frames.append(scene(cur, False))
-        durs.append(380)
-    final = scene(cur, False, tags=tags)
-    outcome = game.outcome
+    full = scene(dealer, hands)
+    frames.append(full)
+    durs.append(600)
     confetti = _confetti(46, seed=7)
-    steps = 15 if outcome == "win" else 8
-    for s in range(steps):
-        p = min(1.0, (s + 1) / 6)
-        frames.append(_overlay(final, outcome, p, s, confetti, banner_text))
+    rnd_shake = random.Random(5)
+    steps = 22
+    for s in range(steps):                                    # вибух (лише при перемозі/поразці)
+        t = (s + 1) / steps
+        if outcome == "win":
+            base, slots = scene([], hands), d_slots
+        elif outcome == "lose":
+            base, slots = scene(dealer, [{"cards": [], "bet": h["bet"]} for h in hands]), p_slots
+        else:
+            base, slots = full, []
+        if slots:
+            base = Image.alpha_composite(base, _explosion(slots, t))
+        frame = _overlay(base, outcome, min(1.0, max(0.0, (s - 4) / 5)), s, confetti, banner_text)
+        if slots:
+            if s < 2:                                         # білий спалах на весь екран
+                flash = Image.new("RGBA", frame.size, (255, 250, 230, 190 if s == 0 else 90))
+                frame = Image.alpha_composite(frame, flash)
+            if s < 10:                                        # сильний струс і «удар» масштабом
+                amp = 22 * (1 - s / 10)
+                dx, dy = rnd_shake.uniform(-amp, amp), rnd_shake.uniform(-amp, amp)
+                z = 1 + 0.07 * max(0.0, 1 - s / 6)
+                frame = frame.transform(frame.size, Image.AFFINE,
+                                        (1 / z, 0, W / 2 - W / 2 / z - dx, 0, 1 / z, H / 2 - H / 2 / z - dy))
+        frames.append(frame)
+        durs.append(50)
+    # завершальні кадри: стрічка тримається, конфетті падає / тінь
+    if outcome == "win":
+        base = scene([], hands)
+    elif outcome == "lose":
+        base = scene(dealer, [{"cards": [], "bet": h["bet"]} for h in hands])
+    else:
+        base = full
+    if outcome != "push":
+        base = Image.alpha_composite(base, _scorch(d_slots if outcome == "win" else p_slots))
+    for s in range(steps, steps + (8 if outcome == "win" else 2)):
+        frames.append(_overlay(base, outcome, 1.0, s, confetti, banner_text))
         durs.append(70)
     durs[-1] = 3500
     return _to_gif(frames, durs), sum(durs) / 1000
