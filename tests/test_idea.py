@@ -126,7 +126,7 @@ class ApproveTests(unittest.TestCase):
         admin = SimpleNamespace(id=9, display_name="Adm")
         r1 = asyncio.run(helpers.approve_idea(bot, msg, admin))
         r2 = asyncio.run(helpers.approve_idea(bot, msg, admin))
-        self.assertIn("уже одобрена", r2)
+        self.assertIn("уже принято", r2)
         self.assertEqual(get_user_money(7)["money"], helpers.IDEA_REWARD_COINS)  # нагорода лише раз
         self.assertTrue(msg.edited.title.startswith("✅"))
         return r1, msg, bot, get_user_exp(7)
@@ -142,6 +142,25 @@ class ApproveTests(unittest.TestCase):
         self.assertEqual(bot.dms, [])
         self.assertEqual(len(msg.channel.texts), 1)
         self.assertIn("<@7>", msg.channel.texts[0])
+
+
+class RejectTests(ApproveTests):
+    def test_reject_strikes_text_no_reward_and_blocks_approve(self):
+        from utils.storage import get_user_money
+        embed = helpers.build_idea_embed(USER, "строка один\n\nстрока два")
+        msg = FakeMsg(embed)
+        bot = FakeBot2()
+        admin = SimpleNamespace(id=9, display_name="Adm")
+        r = asyncio.run(helpers.reject_idea(bot, msg, admin))
+        self.assertIn("отклонена", r)
+        self.assertEqual(msg.edited.description, "~~строка один~~\n\n~~строка два~~")
+        self.assertTrue(msg.edited.title.startswith("❌"))
+        self.assertEqual(get_user_money(7)["money"], 0)
+        self.assertEqual(bot.dms, [])
+        # після відхилення схвалити вже не можна
+        r2 = asyncio.run(helpers.approve_idea(bot, msg, admin))
+        self.assertIn("уже принято", r2)
+        self.assertEqual(get_user_money(7)["money"], 0)
 
 
 class LoadTests(unittest.TestCase):

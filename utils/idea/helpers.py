@@ -89,6 +89,7 @@ IDEA_REWARD_COINS = 10_000
 IDEA_REWARD_XP = 15_000
 IDEAS_FILE = os.path.join("data", "ideas.json")
 APPROVE_BUTTON_ID = "idea_approve"
+REJECT_BUTTON_ID = "idea_reject"
 
 
 def parse_message_id(raw: str) -> int | None:
@@ -106,15 +107,16 @@ def author_id_from_embed(embed: disnake.Embed) -> int | None:
     return None
 
 
-def claim_approval(message_id: int, author_id: int, admin_id: int) -> bool:
-    """Атомарно позначає ідею схваленою. False — якщо вона вже була схвалена."""
+def claim_approval(message_id: int, author_id: int, admin_id: int, status: str = "approved") -> bool:
+    """Атомарно фіксує рішення по ідеї (схвалено/відхилено). False — якщо рішення вже ухвалене."""
     os.makedirs("data", exist_ok=True)
     with update_json(IDEAS_FILE, default={}) as data:
         key = str(message_id)
         if key in data:
             return False
-        data[key] = {"author_id": author_id, "admin_id": admin_id,
-                     "coins": IDEA_REWARD_COINS, "xp": IDEA_REWARD_XP}
+        data[key] = {"author_id": author_id, "admin_id": admin_id, "status": status}
+        if status == "approved":
+            data[key].update(coins=IDEA_REWARD_COINS, xp=IDEA_REWARD_XP)
         return True
 
 
@@ -152,6 +154,30 @@ class IdeaApproveView(disnake.ui.View):
         await inter.edit_original_response(content=result)
 
 
+def rejected_embed(embed: disnake.Embed, admin) -> disnake.Embed:
+    new = disnake.Embed.from_dict(embed.to_dict())
+    new.title = "❌ Идея отклонена"
+    new.color = disnake.Color.red()
+    # Закреслюємо кожен рядок окремо, щоб ~~ працювало і в багаторядковому тексті
+    new.description = "\n".join(f"~~{line}~~" if line.strip() else line for line in (embed.description or "").split("\n"))
+    new.set_footer(text=f"Отклонил: {admin.display_name}")
+    return new
+
+
+async def reject_idea(bot, message: disnake.Message, admin) -> str:
+    """Відхиляє ідею: закреслює текст, знімає кнопки. Без нагороди."""
+    if not message.embeds or message.author.id != bot.user.id or not message.embeds[0].fields:
+        return "❌ Это не сообщение с идеей."
+    embed = message.embeds[0]
+    author_id = author_id_from_embed(embed)
+    if author_id is None:
+        return "❌ Не удалось определить автора идеи."
+    if not claim_approval(message.id, author_id, admin.id, status="rejected"):
+        return "⚠️ По этой идее решение уже принято."
+    await message.edit(embed=rejected_embed(embed, admin), view=None)
+    return "✅ Идея отклонена."
+
+
 async def approve_idea(bot, message: disnake.Message, admin) -> str:
     """Схвалює ідею: нагорода, оновлення ембеда, ЛС автору (або повідомлення в чаті)."""
     if not message.embeds or message.author.id != bot.user.id or not message.embeds[0].fields:
@@ -161,7 +187,7 @@ async def approve_idea(bot, message: disnake.Message, admin) -> str:
     if author_id is None:
         return "❌ Не удалось определить автора идеи."
     if not claim_approval(message.id, author_id, admin.id):
-        return "⚠️ Эта идея уже одобрена."
+        return "⚠️ По этой идее решение уже принято."
 
     guild = message.guild
     member = guild.get_member(author_id) if guild else None
