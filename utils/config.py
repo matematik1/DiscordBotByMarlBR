@@ -24,6 +24,7 @@ GENERAL_CHAT_ID = 1543687733954875434   # загальний чат: сюди б
 VOICE_ACTIVITY_CHANNEL_ID = 1555205750912065646
 STEAM_API_KEY = os.getenv("STEAM_API_KEY")
 STRATZ_API_KEY = os.getenv("STRATZ_API_KEY")
+OPENDOTA_API_KEY = os.getenv("OPENDOTA_API_KEY")   # необовʼязково: підвищує ліміти OpenDota
 
 BASE_XP = 100
 XP_INTERCASE = 100
@@ -348,3 +349,11 @@ BLACKJACK_RESULT_PAUSE = 1.5    # скільки показується фіна
 BLACKJACK_GIF_AFTER = 0.5       # запас до тривалості GIF перед його прибиранням, с
 BLACKJACK_DELETE_AFTER = 15     # через скільки секунд після GIF видалити повідомлення гри
 BLACKJACK_ANIMATIONS = True     # False: без GIF (швидше й легше), лише статичні картинки
+
+
+# --- Dota 2 Wrapped (/wrapped, !wrapped): підсумки року з OpenDota ---
+WRAPPED_YEAR = 2026
+WRAPPED_CACHE_FILE = os.path.join("data", "wrapped_cache.json")
+WRAPPED_CACHE_TTL = 6 * 3600                  # скільки секунд тримаємо готові підсумки гравця
+WRAPPED_CONNECT_CHANNEL_ID = 1564266490616877197   # канал, де пояснено, як привʼязати Steam
+WRAPPED_VIEW_TIMEOUT = 600                    # скільки секунд працюють кнопки перегортання
