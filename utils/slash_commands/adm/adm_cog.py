@@ -99,6 +99,10 @@ class AdmSlashCog(commands.Cog):
         channel_id: str = commands.Param(
             default=str(UPDATES_CHANNEL_ID),
             description="ID канала (по умолчанию канал обновлений)"
+        ),
+        ping: str = commands.Param(
+            default="here", choices={"@here": "here", "@everyone": "everyone", "Без упоминания": "none"},
+            description="Кого упомянуть (по умолчанию @here)"
         )
     ):
-        await handle_update(inter, self.bot, channel_id)
+        await handle_update(inter, self.bot, channel_id, ping)

@@ -13,7 +13,7 @@ import aiohttp
 import disnake
 from disnake.ext import commands
 
-from utils.config import WRAPPED_CONNECT_CHANNEL_ID, WRAPPED_VIEW_TIMEOUT, WRAPPED_YEAR
+from utils.config import WRAPPED_CONNECT_CHANNEL_ID, WRAPPED_ROLE_ID, WRAPPED_VIEW_TIMEOUT, WRAPPED_YEAR
 from utils.storage import get_user_steam_id
 from .api import WrappedError, get_wrapped
 from .render import Slide, build_slides
@@ -33,8 +33,9 @@ def not_connected_text() -> str:
 class WrappedView(disnake.ui.View):
     """Перегортання слайдів. Слайд-вікторина (key == "quiz") показує кнопки з героями замість «Дальше»."""
 
-    def __init__(self, author_id: int, slides: list[Slide], data: dict, name: str):
+    def __init__(self, author_id: int, slides: list[Slide], data: dict, name: str, member: disnake.Member | None = None):
         super().__init__(timeout=WRAPPED_VIEW_TIMEOUT)
+        self.member = member
         self.author_id, self.slides, self.name = author_id, slides, name
         self.i = 0
         self.message: disnake.Message | None = None
@@ -90,6 +91,26 @@ class WrappedView(disnake.ui.View):
             self.notice = ""
         self._rebuild()
         await inter.response.edit_message(**self.payload())
+        if self.i == len(self.slides) - 1:
+            await self._award_role(inter)
+
+    async def _award_role(self, inter: disnake.MessageInteraction):
+        """Дійшов до кінця: видаємо роль «2026» (один раз; без прав чи ролі бот просто пише в лог)."""
+        member = self.member
+        if not WRAPPED_ROLE_ID or not isinstance(member, disnake.Member):
+            return
+        role = member.guild.get_role(WRAPPED_ROLE_ID)
+        if role is None or role in member.roles:
+            return
+        try:
+            await member.add_roles(role, reason="Dota 2 Wrapped: дійшов до останнього слайда")
+        except (disnake.Forbidden, disnake.HTTPException):
+            log.warning("wrapped: не вдалося видати роль %s користувачу %s (права бота або ієрархія ролей)", WRAPPED_ROLE_ID, member.id)
+            return
+        try:
+            await inter.followup.send(f"🎁 Вы досмотрели итоги до конца и получили роль {role.mention}!", ephemeral=True)
+        except disnake.HTTPException:
+            pass
 
     # --- обробники
     async def interaction_check(self, inter: disnake.MessageInteraction) -> bool:
@@ -191,7 +212,7 @@ class WrappedCog(commands.Cog):
             await inter.edit_original_response(content=result)
             return
         slides, data = result
-        view = WrappedView(inter.author.id, slides, data, inter.author.display_name)
+        view = WrappedView(inter.author.id, slides, data, inter.author.display_name, inter.author)
         await inter.edit_original_response(content=None, **view.payload())
         view.message = await inter.original_response()
 
@@ -207,7 +228,7 @@ class WrappedCog(commands.Cog):
             await wait_msg.edit(content=result)
             return
         slides, data = result
-        view = WrappedView(ctx.author.id, slides, data, ctx.author.display_name)
+        view = WrappedView(ctx.author.id, slides, data, ctx.author.display_name, ctx.author)
         await wait_msg.edit(content=None, **view.payload())
         view.message = wait_msg
 

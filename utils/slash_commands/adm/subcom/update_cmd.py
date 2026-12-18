@@ -1,4 +1,4 @@
-"""Адмін-команда /adm update: публікує в канал анонс про оновлення бота (embed + @here)."""
+"""Адмін-команда /adm update: публікує в канал анонс про оновлення бота (embed + @here або @everyone)."""
 import disnake
 
 from utils.config import UPDATE_EMOJI_NAME, UPDATE_FALLBACK_EMOJI
@@ -36,8 +36,9 @@ def _update_emoji(bot: disnake.Client) -> str:
 class UpdateModal(disnake.ui.Modal):
     """Модальне вікно, де адмін вписує списки змін (кожен рядок — окремий пункт)."""
 
-    def __init__(self, bot: disnake.Client, channel: disnake.abc.Messageable):
+    def __init__(self, bot: disnake.Client, channel: disnake.abc.Messageable, ping: str = "here"):
         self.bot = bot
+        self.ping = ping   # here | everyone | none
         self.channel = channel
         labels = {k: t.split(" ", 1)[1] for k, t in SECTIONS}
         components = [
@@ -68,11 +69,12 @@ class UpdateModal(disnake.ui.Modal):
 
         embed.set_footer(text="MarlBR Bot")
         try:
-            # Дозволяємо лише @here, інші згадки (everyone, ролі, юзери) вимкнені
+            # Дозволяємо лише обрану згадку (@here або @everyone), ролі та юзери вимкнені
+            mention = {"here": "@here ", "everyone": "@everyone "}.get(self.ping, "")
             await self.channel.send(
-                content=f"@here {_update_emoji(self.bot)} **Бот обновился**",
+                content=f"{mention}{_update_emoji(self.bot)} **Бот обновился**",
                 embed=embed,
-                allowed_mentions=disnake.AllowedMentions(everyone=True, users=False, roles=False),
+                allowed_mentions=disnake.AllowedMentions(everyone=self.ping != "none", users=False, roles=False),
             )
         except disnake.Forbidden:
             await inter.edit_original_response(content="❌ У бота нет прав писать в этот канал.")
@@ -83,7 +85,7 @@ class UpdateModal(disnake.ui.Modal):
         await inter.edit_original_response(content=f"✅ Анонс отправлен в <#{self.channel.id}>.")
 
 
-async def handle_update(inter: disnake.ApplicationCommandInteraction, bot: disnake.Client, channel_id: str):
+async def handle_update(inter: disnake.ApplicationCommandInteraction, bot: disnake.Client, channel_id: str, ping: str = "here"):
     # Перевіряємо ID каналу ще до показу модалки, щоб не втратити введений текст
     if not channel_id.strip().isdigit():
         await inter.response.send_message("❌ ID канала должен быть числом.", ephemeral=True)
@@ -92,4 +94,4 @@ async def handle_update(inter: disnake.ApplicationCommandInteraction, bot: disna
     if channel is None or not hasattr(channel, "send"):
         await inter.response.send_message("❌ Текстовый канал с таким ID не найден на сервере.", ephemeral=True)
         return
-    await inter.response.send_modal(UpdateModal(bot, channel))
+    await inter.response.send_modal(UpdateModal(bot, channel, ping))

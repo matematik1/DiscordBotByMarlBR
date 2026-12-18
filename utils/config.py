@@ -356,4 +356,5 @@ WRAPPED_YEAR = 2026
 WRAPPED_CACHE_FILE = os.path.join("data", "wrapped_cache.json")
 WRAPPED_CACHE_TTL = 6 * 3600                  # скільки секунд тримаємо готові підсумки гравця
 WRAPPED_CONNECT_CHANNEL_ID = 1564266490616877197   # канал, де пояснено, як привʼязати Steam
+WRAPPED_ROLE_ID = 1583552804776189963           # роль «2026»: видається, коли користувач дійшов до останнього слайда
 WRAPPED_VIEW_TIMEOUT = 600                    # скільки секунд працюють кнопки перегортання
