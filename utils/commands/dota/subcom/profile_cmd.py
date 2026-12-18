@@ -2,6 +2,7 @@ import aiohttp
 import disnake
 from disnake.ext import commands
 
+from utils.opendota_cache import cached
 from utils.storage import get_user_steam_id
 from utils.config import STRATZ_API_KEY
 from utils.commands.dota.helpers import format_rank_tier, ProfileLinksView, update_member_dota_role
@@ -39,29 +40,32 @@ async def handle_profile(ctx: commands.Context, steam_id: int | None):
     msg = await ctx.send("⏳ Fetching Dota 2 player profile...")
 
     base_url = f"https://api.opendota.com/api/players/{account_id}"
-    headers = {"User-Agent": "Mozilla/5.0"}
 
-    # 1. Получаем базу данных с OpenDota
-    async with aiohttp.ClientSession(headers=headers) as session:
-        try:
+    # 1. Дані OpenDota беремо з кешу (оновлюються раз на добу), а не при кожному запуску команди
+    async def fetch():
+        async with aiohttp.ClientSession(headers={"User-Agent": "Mozilla/5.0"}) as session:
             async with session.get(base_url, timeout=10) as r1, \
                        session.get(f"{base_url}/wl", timeout=10) as r2, \
                        session.get(f"{base_url}/recentMatches", timeout=10) as r3:
-
                 if r1.status != 200:
-                    await msg.edit(content="❌ Failed to fetch player profile. Check if your profile is public.")
-                    return
+                    return None
+                return {"player": await r1.json(),
+                        "wl": await r2.json() if r2.status == 200 else {"win": 0, "lose": 0},
+                        "recent": await r3.json() if r3.status == 200 else []}
 
-                player_data = await r1.json()
-                wl_data = await r2.json() if r2.status == 200 else {"win": 0, "lose": 0}
-                recent_matches = await r3.json() if r3.status == 200 else []
-        except Exception as e:
-            print(f"Error fetching Dota profile: {e}")
-            await msg.edit(content="❌ Error connecting to OpenDota API.")
-            return
+    try:
+        bundle = await cached(f"profile:{account_id}", fetch)
+    except Exception as e:
+        print(f"Error fetching Dota profile: {e}")
+        await msg.edit(content="❌ Error connecting to OpenDota API.")
+        return
+    if not bundle:
+        await msg.edit(content="❌ Failed to fetch player profile. Check if your profile is public.")
+        return
+    player_data, wl_data, recent_matches = bundle["player"], bundle["wl"], bundle["recent"]
 
     # 2. Получаем актуальный ранг со Stratz
-    stratz_rank = await get_stratz_rank(account_id)
+    stratz_rank = await cached(f"stratz_rank:{account_id}", lambda: get_stratz_rank(account_id))
     
     # Если Stratz нашел ранг - берем его. Если нет - берем старый с OpenDota
     rank_tier = stratz_rank if stratz_rank else player_data.get("rank_tier")

@@ -354,7 +354,11 @@ BLACKJACK_ANIMATIONS = True     # False: без GIF (швидше й легше)
 # --- Dota 2 Wrapped (/wrapped, !wrapped): підсумки року з OpenDota ---
 WRAPPED_YEAR = 2026
 WRAPPED_CACHE_FILE = os.path.join("data", "wrapped_cache.json")
-WRAPPED_CACHE_TTL = 6 * 3600                  # скільки секунд тримаємо готові підсумки гравця
+WRAPPED_CACHE_TTL = 24 * 3600                 # готові підсумки гравця оновлюємо не частіше разу на добу
 WRAPPED_CONNECT_CHANNEL_ID = 1564266490616877197   # канал, де пояснено, як привʼязати Steam
 WRAPPED_ROLE_ID = 1583552804776189963           # роль «2026»: видається, коли користувач дійшов до останнього слайда
 WRAPPED_VIEW_TIMEOUT = 600                    # скільки секунд працюють кнопки перегортання
+
+# Кеш запитів OpenDota/Stratz для /dota profile: не частіше разу на добу на гравця
+OPENDOTA_CACHE_FILE = os.path.join("data", "opendota_cache.json")
+OPENDOTA_CACHE_TTL = 24 * 3600

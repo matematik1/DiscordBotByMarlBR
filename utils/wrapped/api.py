@@ -140,7 +140,14 @@ async def get_wrapped(account_id: int, force: bool = False) -> dict:
     fut = asyncio.get_running_loop().create_future()
     _inflight[account_id] = fut
     try:
-        data = await _build(account_id)
+        try:
+            data = await _build(account_id)
+        except WrappedError:
+            if ent and ent.get("year") == WRAPPED_YEAR:      # OpenDota ліг: показуємо вчорашні (збережені) дані
+                log.warning("wrapped: OpenDota недоступний, віддаю збережені дані %s", account_id)
+                fut.set_result(ent)
+                return ent
+            raise
         with update_json(WRAPPED_CACHE_FILE, default={}) as c:
             c[str(account_id)] = data
         fut.set_result(data)
