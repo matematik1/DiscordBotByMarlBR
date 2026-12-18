@@ -120,6 +120,11 @@ def claim_approval(message_id: int, author_id: int, admin_id: int, status: str =
         return True
 
 
+def decided_ids() -> set[int]:
+    from utils.jsonstore import read_json
+    return {int(k) for k in read_json(IDEAS_FILE, default={})}
+
+
 def grant_reward(user_id: int, username: str | None = None) -> None:
     add_user_money(user_id, IDEA_REWARD_COINS, username=username)
     data = add_user_exp(user_id, IDEA_REWARD_XP, username=username)

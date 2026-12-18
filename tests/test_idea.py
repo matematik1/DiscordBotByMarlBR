@@ -181,3 +181,52 @@ class LoadTests(unittest.TestCase):
             await cog.cog_load()
             self.assertTrue(any(isinstance(v, helpers.IdeaApproveView) for v in bot.persistent_views))
         asyncio.run(check())
+
+
+class RejectAllTests(ApproveTests):
+    def test_find_and_reject_all(self):
+        from utils.idea import admin as adm
+        from utils.storage import get_user_money
+
+        def mk(i, title=None):
+            e = helpers.build_idea_embed(USER, f"идея {i}")
+            if title:
+                e.title = title
+            m = FakeMsg(e)
+            m.id = 100000000000000000 + i
+            return m
+
+        pending, approved_old, foreign = mk(1), mk(2, "✅ Идея одобрена"), mk(3)
+        foreign.author = SimpleNamespace(id=999)
+        decided = mk(4)
+        helpers.claim_approval(decided.id, 7, 9, status="rejected")
+        msgs = [pending, approved_old, foreign, decided]
+
+        class Hist:
+            def __init__(s, items): s.items = items
+            def __aiter__(s):
+                async def g():
+                    for i in s.items: yield i
+                return g()
+
+        class Chan:
+            def history(self, limit=None): return Hist(msgs)
+
+        bot = FakeBot2()
+        bot.get_channel = lambda cid: Chan()
+        admin = SimpleNamespace(id=9, display_name="Adm")
+
+        async def run():
+            text, view = await adm.start_reject_all(bot, admin)
+            self.assertIn("**1**", text)
+            self.assertIsNotNone(view)
+            return await adm.reject_all_ideas(bot, admin, view.pending)
+        view_n = asyncio.run(run())
+        self.assertEqual(view_n, 1)
+        self.assertTrue(pending.edited.title.startswith("❌"))
+        self.assertEqual(bot.dms, [])
+        self.assertEqual(pending.channel.texts, [])
+        self.assertEqual(get_user_money(7)["money"], 0)
+        # другий прохід: нічого не лишилось
+        text, view = asyncio.run(adm.start_reject_all(bot, admin))
+        self.assertIsNone(view)

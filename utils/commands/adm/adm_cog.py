@@ -10,7 +10,7 @@ from utils.commands.sound.subcom.admin_mixer_cmd import handle_admin_mixer
 from utils.commands.adm.subcom.clear_cmd import handle_clear
 # Змінили імпорт: прибрали EXP_ROLE і додали recalculate_all_levels
 from utils.storage import recalculate_all_levels
-from utils.idea.admin import handle_idea_approve
+from utils.idea.admin import handle_idea_approve, handle_idea_reject, start_reject_all
 
 class AdmCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
@@ -66,6 +66,21 @@ class AdmCog(commands.Cog):
                 await ctx.send("❌ Usage: `!adm idea_approve <ID сообщения или ссылка>`")
                 return
             await ctx.send(await handle_idea_approve(self.bot, ctx.author, args[0]))
+            return
+
+        # 6c. Відхилення ідеї: !adm idea_reject <id/посилання>, всіх без рішення: !adm idea_reject_all
+        if act in ("idea_reject", "reject_idea"):
+            if not args:
+                await ctx.send("❌ Usage: `!adm idea_reject <ID сообщения или ссылка>`")
+                return
+            await ctx.send(await handle_idea_reject(self.bot, ctx.author, args[0]))
+            return
+        if act in ("idea_reject_all", "reject_all_ideas"):
+            text, view = await start_reject_all(self.bot, ctx.author)
+            if view is None:
+                await ctx.send(text)
+            else:
+                await ctx.send(text, view=view)
             return
 
         # 7. Нарахування досвіду: !adm give_exp @user 500

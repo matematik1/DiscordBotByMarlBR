@@ -9,7 +9,7 @@ from utils.slash_commands.sound.subcom.admin_mixer_cmd import handle_admin_mixer
 from utils.slash_commands.adm.subcom.clear_cmd import handle_clear
 from utils.slash_commands.adm.subcom.update_cmd import handle_update
 from utils.config import UPDATES_CHANNEL_ID
-from utils.idea.admin import handle_idea_approve
+from utils.idea.admin import handle_idea_approve, handle_idea_reject, start_reject_all
 
 class AdmSlashCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
@@ -118,3 +118,21 @@ class AdmSlashCog(commands.Cog):
         await inter.response.defer(ephemeral=True)
         result = await handle_idea_approve(self.bot, inter.author, message)
         await inter.edit_original_response(content=result)
+
+    @adm.sub_command(name="idea_reject", description="Отклонить идею (текст зачёркивается, без наград)")
+    async def idea_reject(
+        self,
+        inter: disnake.ApplicationCommandInteraction,
+        message: str = commands.Param(description="ID сообщения с идеей или ссылка на него")
+    ):
+        await inter.response.defer(ephemeral=True)
+        await inter.edit_original_response(content=await handle_idea_reject(self.bot, inter.author, message))
+
+    @adm.sub_command(name="idea_reject_all", description="Отклонить все идеи, по которым ещё нет решения")
+    async def idea_reject_all(self, inter: disnake.ApplicationCommandInteraction):
+        await inter.response.defer(ephemeral=True)
+        text, view = await start_reject_all(self.bot, inter.author)
+        if view is None:
+            await inter.edit_original_response(content=text)
+        else:
+            await inter.edit_original_response(content=text, view=view)
