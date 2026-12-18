@@ -142,3 +142,22 @@ class ApproveTests(unittest.TestCase):
         self.assertEqual(bot.dms, [])
         self.assertEqual(len(msg.channel.texts), 1)
         self.assertIn("<@7>", msg.channel.texts[0])
+
+
+class LoadTests(unittest.TestCase):
+    def test_extension_loads_without_running_loop(self):
+        """Регресія: load_extension викликається до старту циклу подій, тому cog не має створювати View в __init__."""
+        import disnake
+        from disnake.ext import commands
+        loop = asyncio.new_event_loop()  # цикл існує, але НЕ запущений — як у main.py до bot.run()
+        asyncio.set_event_loop(loop)
+        self.addCleanup(loop.close)
+        bot = commands.Bot(command_prefix="!", intents=disnake.Intents.none(), loop=loop)
+        bot.load_extension("utils.idea.idea_cog")  # не має падати з "no running event loop"
+
+        async def check():
+            cog = bot.get_cog("IdeaCog")
+            self.assertIsNotNone(cog)
+            await cog.cog_load()
+            self.assertTrue(any(isinstance(v, helpers.IdeaApproveView) for v in bot.persistent_views))
+        asyncio.run(check())

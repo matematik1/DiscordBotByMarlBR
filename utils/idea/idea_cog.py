@@ -33,6 +33,9 @@ class IdeaCog(commands.Cog):
 
     def __init__(self, bot: commands.Bot):
         self.bot = bot
+
+    async def cog_load(self):
+        # View створюється тут, коли цикл подій уже працює (в __init__ це падає: no running event loop)
         self.bot.add_view(IdeaApproveView())
 
     @commands.slash_command(name="idea", description="Предложить идею для бота")
