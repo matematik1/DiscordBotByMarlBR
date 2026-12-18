@@ -9,6 +9,7 @@ import logging
 import random
 import time
 
+import aiohttp
 import disnake
 from disnake.ext import commands
 
@@ -123,6 +124,21 @@ class WrappedView(disnake.ui.View):
                 pass
 
 
+async def _fetch_avatar(url: str | None) -> bytes | None:
+    """Steam-аватар за посиланням з OpenDota; None, якщо немає чи не завантажився (тоді беремо Discord)."""
+    if not url or not url.startswith("https://"):
+        return None
+    try:
+        async with aiohttp.ClientSession(trust_env=True) as session:
+            async with session.get(url, timeout=aiohttp.ClientTimeout(total=6)) as r:
+                if r.status == 200:
+                    body = await r.read()
+                    return body if len(body) < 2_000_000 else None
+    except Exception:
+        log.info("wrapped: Steam-аватар недоступний")
+    return None
+
+
 async def _prepare(member: disnake.Member):
     """Повертає (slides, data) або текст помилки."""
     account_id = get_user_steam_id(member.id)
@@ -137,11 +153,12 @@ async def _prepare(member: disnake.Member):
     _last_run[member.id] = time.monotonic()
     try:
         data = await get_wrapped(int(account_id))
-        avatar = None
-        try:
-            avatar = await asyncio.wait_for(member.display_avatar.replace(size=256, format="png").read(), timeout=5)
-        except Exception:
-            log.warning("wrapped: не вдалося завантажити аватар %s", member.id)
+        avatar = await _fetch_avatar(data.get("avatar_url"))      # спершу аватар зі Steam/Dota (OpenDota)
+        if avatar is None:                                          # запасний варіант: аватар у Discord
+            try:
+                avatar = await asyncio.wait_for(member.display_avatar.replace(size=256, format="png").read(), timeout=5)
+            except Exception:
+                log.warning("wrapped: не вдалося завантажити аватар %s", member.id)
         slides = await asyncio.to_thread(build_slides, data, member.display_name, avatar)
         return slides, data
     except WrappedError as e:

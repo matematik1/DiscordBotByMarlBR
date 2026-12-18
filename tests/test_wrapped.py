@@ -138,3 +138,11 @@ class ViewTest(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AvatarTest(unittest.IsolatedAsyncioTestCase):
+    async def test_bad_urls_give_none(self):
+        from utils.wrapped.wrapped_cog import _fetch_avatar
+        self.assertIsNone(await _fetch_avatar(None))
+        self.assertIsNone(await _fetch_avatar(""))
+        self.assertIsNone(await _fetch_avatar("http://insecure.example/a.jpg"))

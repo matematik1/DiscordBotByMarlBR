@@ -123,6 +123,7 @@ async def _build(account_id: int) -> dict:
         except WrappedError:
             pass
         data.update(words=words, peers=peers, persona=(profile["profile"].get("personaname") or ""),
+                    avatar_url=(profile["profile"].get("avatarfull") or ""),
                     ts=time.time())
         return data
 
