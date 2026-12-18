@@ -146,3 +146,42 @@ class AvatarTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(await _fetch_avatar(None))
         self.assertIsNone(await _fetch_avatar(""))
         self.assertIsNone(await _fetch_avatar("http://insecure.example/a.jpg"))
+
+
+class RoleTest(unittest.IsolatedAsyncioTestCase):
+    async def _view_at_end(self, member):
+        from utils.wrapped.wrapped_cog import WrappedView
+        data = sample_data()
+        slides = build_slides(data, "X", None)
+        view = WrappedView(42, slides, data, "X", member)
+        inter = mock.Mock()
+        inter.response.edit_message = mock.AsyncMock()
+        inter.followup.send = mock.AsyncMock()
+        await view._show(inter, len(slides) - 1)
+        return inter
+
+    def _member(self, has_role=False, fail=None):
+        import disnake
+        role = mock.Mock(mention="<@&1>")
+        m = mock.Mock(spec=disnake.Member)
+        m.roles = [role] if has_role else []
+        m.guild.get_role.return_value = role
+        m.add_roles = mock.AsyncMock(side_effect=fail)
+        return m
+
+    async def test_role_given_once_at_last_slide(self):
+        m = self._member()
+        inter = await self._view_at_end(m)
+        m.add_roles.assert_awaited_once()
+        inter.followup.send.assert_awaited_once()
+
+    async def test_no_role_before_last_slide_or_if_already_has(self):
+        m = self._member(has_role=True)
+        await self._view_at_end(m)
+        m.add_roles.assert_not_awaited()
+
+    async def test_forbidden_is_swallowed(self):
+        import disnake
+        m = self._member(fail=disnake.Forbidden(mock.Mock(status=403, reason="x"), "no"))
+        inter = await self._view_at_end(m)
+        inter.followup.send.assert_not_awaited()
