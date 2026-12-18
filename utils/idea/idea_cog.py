@@ -2,7 +2,7 @@
 import disnake
 from disnake.ext import commands
 
-from .helpers import IDEA_MAX_LEN, IDEA_MIN_LEN, cooldown_left, submit_idea
+from .helpers import IDEA_MAX_LEN, IDEA_MIN_LEN, IdeaApproveView, cooldown_left, submit_idea
 
 
 class IdeaModal(disnake.ui.Modal):
@@ -33,6 +33,7 @@ class IdeaCog(commands.Cog):
 
     def __init__(self, bot: commands.Bot):
         self.bot = bot
+        self.bot.add_view(IdeaApproveView())
 
     @commands.slash_command(name="idea", description="Предложить идею для бота")
     async def idea(self, inter: disnake.ApplicationCommandInteraction):

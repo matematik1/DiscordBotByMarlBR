@@ -70,8 +70,111 @@ async def submit_idea(bot, user, text: str) -> str:
         except disnake.HTTPException:
             return "❌ Не удалось найти канал для идей, сообщи администрации."
     try:
-        await channel.send(embed=build_idea_embed(user, text))
+        await channel.send(embed=build_idea_embed(user, text), view=IdeaApproveView())
     except disnake.HTTPException:
         return "❌ Не удалось отправить идею, попробуй позже."
     mark_sent(user.id)
     return "✅ Спасибо! Твоя идея отправлена."
+
+
+# ---------------------- Схвалення ідей ----------------------
+import os
+import re
+
+from utils.event.exp_sustem.helpers import check_level_up
+from utils.jsonstore import update_json
+from utils.storage import add_user_exp, add_user_money, update_user_exp_and_lvl
+
+IDEA_REWARD_COINS = 10_000
+IDEA_REWARD_XP = 15_000
+IDEAS_FILE = os.path.join("data", "ideas.json")
+APPROVE_BUTTON_ID = "idea_approve"
+
+
+def parse_message_id(raw: str) -> int | None:
+    """Приймає ID повідомлення або посилання на нього (береться останнє число)."""
+    m = re.search(r"(\d{15,25})\s*/?\s*$", (raw or "").strip())
+    return int(m.group(1)) if m else None
+
+
+def author_id_from_embed(embed: disnake.Embed) -> int | None:
+    for f in embed.fields:
+        if f.name == "От":
+            m = re.search(r"<@!?(\d+)>", f.value)
+            if m:
+                return int(m.group(1))
+    return None
+
+
+def claim_approval(message_id: int, author_id: int, admin_id: int) -> bool:
+    """Атомарно позначає ідею схваленою. False — якщо вона вже була схвалена."""
+    os.makedirs("data", exist_ok=True)
+    with update_json(IDEAS_FILE, default={}) as data:
+        key = str(message_id)
+        if key in data:
+            return False
+        data[key] = {"author_id": author_id, "admin_id": admin_id,
+                     "coins": IDEA_REWARD_COINS, "xp": IDEA_REWARD_XP}
+        return True
+
+
+def grant_reward(user_id: int, username: str | None = None) -> None:
+    add_user_money(user_id, IDEA_REWARD_COINS, username=username)
+    data = add_user_exp(user_id, IDEA_REWARD_XP, username=username)
+    xp, lvl, changed = check_level_up(data.get("xp", 0), data.get("lvl", 1))
+    if changed:
+        update_user_exp_and_lvl(user_id, xp, lvl, username=username)
+
+
+def approved_embed(embed: disnake.Embed, admin) -> disnake.Embed:
+    new = disnake.Embed.from_dict(embed.to_dict())
+    new.title = "✅ Идея одобрена"
+    new.color = disnake.Color.green()
+    new.add_field(name="Награда", value=f"{IDEA_REWARD_COINS:,} монет и {IDEA_REWARD_XP:,} XP".replace(",", " "), inline=False)
+    new.set_footer(text=f"Одобрил: {admin.display_name}")
+    return new
+
+
+class IdeaApproveView(disnake.ui.View):
+    """Persistent-кнопка під ідеєю (працює і після перезапуску бота)."""
+
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @disnake.ui.button(label="Одобрить (+10к монет, +15к XP)", style=disnake.ButtonStyle.success,
+                       emoji="✅", custom_id=APPROVE_BUTTON_ID)
+    async def approve(self, button: disnake.ui.Button, inter: disnake.MessageInteraction):
+        if not inter.permissions.administrator:
+            await inter.response.send_message("❌ Только администраторы могут одобрять идеи.", ephemeral=True)
+            return
+        await inter.response.defer(ephemeral=True)
+        result = await approve_idea(inter.bot, inter.message, inter.author)
+        await inter.edit_original_response(content=result)
+
+
+async def approve_idea(bot, message: disnake.Message, admin) -> str:
+    """Схвалює ідею: нагорода, оновлення ембеда, ЛС автору (або повідомлення в чаті)."""
+    if not message.embeds or message.author.id != bot.user.id or not message.embeds[0].fields:
+        return "❌ Это не сообщение с идеей."
+    embed = message.embeds[0]
+    author_id = author_id_from_embed(embed)
+    if author_id is None:
+        return "❌ Не удалось определить автора идеи."
+    if not claim_approval(message.id, author_id, admin.id):
+        return "⚠️ Эта идея уже одобрена."
+
+    guild = message.guild
+    member = guild.get_member(author_id) if guild else None
+    grant_reward(author_id, member.display_name if member else None)
+
+    await message.edit(embed=approved_embed(embed, admin), view=None)
+
+    text = (f"🎉 Твоя идея для бота одобрена! Награда: **{IDEA_REWARD_COINS:,}** монет и "
+            f"**{IDEA_REWARD_XP:,}** XP. Спасибо!").replace(",", " ")
+    try:
+        user = bot.get_user(author_id) or await bot.fetch_user(author_id)
+        await user.send(text)
+        return "✅ Идея одобрена, награда выдана, автору отправлено сообщение в ЛС."
+    except (disnake.HTTPException, AttributeError):
+        await message.channel.send(f"<@{author_id}> {text}")
+        return "✅ Идея одобрена, награда выдана. ЛС закрыто, написал автору в канале."

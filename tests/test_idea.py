@@ -13,7 +13,7 @@ class FakeChannel:
     def __init__(self):
         self.sent = []
 
-    async def send(self, embed=None):
+    async def send(self, embed=None, view=None):
         self.sent.append(embed)
 
 
@@ -60,3 +60,85 @@ class IdeaTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FakeMsg:
+    def __init__(self, embed, bot_id=1):
+        self.id = 555555555555555555
+        self.embeds = [embed]
+        self.author = SimpleNamespace(id=bot_id)
+        self.guild = None
+        self.edited = None
+        self.channel = FakeChannel2()
+
+    async def edit(self, embed=None, view=None):
+        self.edited = embed
+
+
+class FakeChannel2:
+    def __init__(self):
+        self.texts = []
+
+    async def send(self, text):
+        self.texts.append(text)
+
+
+class FakeBot2:
+    def __init__(self, dm_ok=True):
+        self.user = SimpleNamespace(id=1)
+        self.dms = []
+        self.dm_ok = dm_ok
+
+    def get_user(self, uid):
+        outer = self
+
+        class U:
+            async def send(self, text):
+                if not outer.dm_ok:
+                    import disnake
+                    raise disnake.Forbidden(SimpleNamespace(status=403, reason="x"), "no dm")
+                outer.dms.append(text)
+        return U()
+
+
+class ApproveTests(unittest.TestCase):
+    def setUp(self):
+        import os, tempfile
+        self._cwd = os.getcwd()
+        self._tmp = tempfile.TemporaryDirectory()
+        os.chdir(self._tmp.name)
+
+    def tearDown(self):
+        import os
+        os.chdir(self._cwd)
+        self._tmp.cleanup()
+
+    def test_parse_id(self):
+        self.assertEqual(helpers.parse_message_id("https://discord.com/channels/1/2/123456789012345678"), 123456789012345678)
+        self.assertEqual(helpers.parse_message_id("123456789012345678"), 123456789012345678)
+        self.assertIsNone(helpers.parse_message_id("abc"))
+
+    def _run(self, dm_ok):
+        from utils.storage import get_user_money, get_user_exp
+        embed = helpers.build_idea_embed(USER, "добавить новую игру")
+        msg = FakeMsg(embed)
+        bot = FakeBot2(dm_ok)
+        admin = SimpleNamespace(id=9, display_name="Adm")
+        r1 = asyncio.run(helpers.approve_idea(bot, msg, admin))
+        r2 = asyncio.run(helpers.approve_idea(bot, msg, admin))
+        self.assertIn("уже одобрена", r2)
+        self.assertEqual(get_user_money(7)["money"], helpers.IDEA_REWARD_COINS)  # нагорода лише раз
+        self.assertTrue(msg.edited.title.startswith("✅"))
+        return r1, msg, bot, get_user_exp(7)
+
+    def test_approve_dm(self):
+        r, msg, bot, exp = self._run(True)
+        self.assertEqual(len(bot.dms), 1)
+        self.assertEqual(msg.channel.texts, [])
+        self.assertGreater(exp["lvl"], 1)  # 15к XP піднімають рівень
+
+    def test_approve_dm_closed_falls_back_to_channel(self):
+        r, msg, bot, exp = self._run(False)
+        self.assertEqual(bot.dms, [])
+        self.assertEqual(len(msg.channel.texts), 1)
+        self.assertIn("<@7>", msg.channel.texts[0])

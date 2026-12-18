@@ -9,6 +9,7 @@ from utils.slash_commands.sound.subcom.admin_mixer_cmd import handle_admin_mixer
 from utils.slash_commands.adm.subcom.clear_cmd import handle_clear
 from utils.slash_commands.adm.subcom.update_cmd import handle_update
 from utils.config import UPDATES_CHANNEL_ID
+from utils.idea.admin import handle_idea_approve
 
 class AdmSlashCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
@@ -106,3 +107,14 @@ class AdmSlashCog(commands.Cog):
         )
     ):
         await handle_update(inter, self.bot, channel_id, ping)
+
+    # /adm idea_approve <message_id> — схвалити ідею (альтернатива кнопці)
+    @adm.sub_command(name="idea_approve", description="Одобрить идею (+10к монет, +15к XP автору)")
+    async def idea_approve(
+        self,
+        inter: disnake.ApplicationCommandInteraction,
+        message: str = commands.Param(description="ID сообщения с идеей или ссылка на него")
+    ):
+        await inter.response.defer(ephemeral=True)
+        result = await handle_idea_approve(self.bot, inter.author, message)
+        await inter.edit_original_response(content=result)

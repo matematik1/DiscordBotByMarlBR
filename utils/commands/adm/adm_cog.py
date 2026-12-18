@@ -10,6 +10,7 @@ from utils.commands.sound.subcom.admin_mixer_cmd import handle_admin_mixer
 from utils.commands.adm.subcom.clear_cmd import handle_clear
 # Змінили імпорт: прибрали EXP_ROLE і додали recalculate_all_levels
 from utils.storage import recalculate_all_levels
+from utils.idea.admin import handle_idea_approve
 
 class AdmCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
@@ -57,6 +58,14 @@ class AdmCog(commands.Cog):
         # 6. Синхронізація ролей Dota: !adm sync_roles
         if act in ("sync_roles", "sync", "roles"):
             await handle_sync_roles(ctx)
+            return
+
+        # 6b. Схвалення ідеї: !adm idea_approve <id повідомлення або посилання>
+        if act in ("idea_approve", "idea", "approve_idea"):
+            if not args:
+                await ctx.send("❌ Usage: `!adm idea_approve <ID сообщения или ссылка>`")
+                return
+            await ctx.send(await handle_idea_approve(self.bot, ctx.author, args[0]))
             return
 
         # 7. Нарахування досвіду: !adm give_exp @user 500
