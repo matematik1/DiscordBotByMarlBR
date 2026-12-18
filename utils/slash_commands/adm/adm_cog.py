@@ -9,6 +9,7 @@ from utils.slash_commands.sound.subcom.admin_mixer_cmd import handle_admin_mixer
 from utils.slash_commands.adm.subcom.clear_cmd import handle_clear
 from utils.slash_commands.adm.subcom.update_cmd import handle_update
 from utils.config import UPDATES_CHANNEL_ID
+from utils.adm_say import handle_say
 from utils.idea.admin import handle_idea_approve, handle_idea_reject, start_reject_all
 
 class AdmSlashCog(commands.Cog):
@@ -107,6 +108,19 @@ class AdmSlashCog(commands.Cog):
         )
     ):
         await handle_update(inter, self.bot, channel_id, ping)
+
+    @adm.sub_command(name="say", description="Отправить сообщение от имени бота в канал")
+    async def say(
+        self,
+        inter: disnake.ApplicationCommandInteraction,
+        channel: disnake.abc.GuildChannel = commands.Param(
+            description="Канал", channel_types=[disnake.ChannelType.text, disnake.ChannelType.news]),
+        ping: str = commands.Param(
+            default="none", choices={"@here": "here", "@everyone": "everyone", "Без упоминания": "none"},
+            description="Кого упомянуть (по умолчанию никого)"),
+        embed: bool = commands.Param(default=False, description="Отправить как embed"),
+    ):
+        await handle_say(inter, channel, ping, embed)
 
     # /adm idea_approve <message_id> — схвалити ідею (альтернатива кнопці)
     @adm.sub_command(name="idea_approve", description="Одобрить идею (+10к монет, +15к XP автору)")

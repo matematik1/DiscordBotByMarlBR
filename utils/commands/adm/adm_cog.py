@@ -10,6 +10,7 @@ from utils.commands.sound.subcom.admin_mixer_cmd import handle_admin_mixer
 from utils.commands.adm.subcom.clear_cmd import handle_clear
 # Змінили імпорт: прибрали EXP_ROLE і додали recalculate_all_levels
 from utils.storage import recalculate_all_levels
+from utils.adm_say import send_as_bot, parse_prefix
 from utils.idea.admin import handle_idea_approve, handle_idea_reject, start_reject_all
 
 class AdmCog(commands.Cog):
@@ -37,6 +38,20 @@ class AdmCog(commands.Cog):
                         amount = int(args[0])
                     await handle_clear(ctx, amount)
                     return
+
+        # 2b. Повідомлення від імені бота: !adm say #канал [--here|--everyone] [--embed] текст
+        if act == "say":
+            usage = "❌ Usage: `!adm say #канал [--here|--everyone] [--embed] <текст>`"
+            if not ctx.message.channel_mentions:
+                await ctx.send(usage)
+                return
+            channel = ctx.message.channel_mentions[0]
+            text, ping, as_embed = parse_prefix(ctx.message.content, channel.id)
+            if not text:
+                await ctx.send(usage)
+                return
+            await ctx.send(await send_as_bot(channel, text, ping, as_embed), delete_after=15)
+            return
 
         # 3. Перезавантаження бота: !adm restart
         if act in ("restart", "res"):
