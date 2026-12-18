@@ -157,6 +157,7 @@ class RejectTests(ApproveTests):
         self.assertTrue(msg.edited.title.startswith("❌"))
         self.assertEqual(get_user_money(7)["money"], 0)
         self.assertEqual(bot.dms, [])
+        self.assertEqual(msg.channel.texts, [])  # у канал теж нічого не пишемо
         # після відхилення схвалити вже не можна
         r2 = asyncio.run(helpers.approve_idea(bot, msg, admin))
         self.assertIn("уже принято", r2)
