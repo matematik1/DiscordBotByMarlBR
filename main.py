@@ -75,6 +75,7 @@ EXTENSIONS = [
     "utils.blackjack.blackjack_cog",
     "utils.quests.quests_cog",
     "utils.daily.daily_cog",
+    "utils.idea.idea_cog",
     "utils.profile.profile_cog",
     "utils.wrapped.wrapped_cog",
     "utils.webhook.webhook_cog",
