@@ -60,7 +60,7 @@ class RenderTest(unittest.TestCase):
         for need in ("cover", "first", "stats", "quiz", "heroes", "ach0", "words", "arch"):
             self.assertIn(need, keys)
         for s in slides:
-            self.assertEqual(Image.open(io.BytesIO(s.png)).size, (1080, 1350))
+            self.assertEqual(Image.open(io.BytesIO(s.jpg)).size, (1080, 1350))
 
     def test_no_words_no_peers_skips_slides(self):
         d = sample_data()

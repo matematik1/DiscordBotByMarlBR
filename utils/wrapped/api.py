@@ -93,7 +93,7 @@ def _top_words(wc: dict | None, limit: int = 45) -> list[list]:
 
 async def _build(account_id: int) -> dict:
     headers = {"User-Agent": "DiscordBot-Wrapped/1.0"}
-    async with aiohttp.ClientSession(headers=headers) as s:
+    async with aiohttp.ClientSession(headers=headers, trust_env=True) as s:
         heroes = await _heroes(s)
         date = {"date": _days_back()}
         # профіль: лише щоб відрізнити приватний профіль від порожнього року

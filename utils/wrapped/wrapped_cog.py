@@ -50,7 +50,7 @@ class WrappedView(disnake.ui.View):
 
     def payload(self) -> dict:
         s = self.current()
-        file = disnake.File(io.BytesIO(s.png), filename=f"wrapped_{s.key}.png")
+        file = disnake.File(io.BytesIO(s.jpg), filename=f"wrapped_{s.key}.jpg")
         text = self.notice if s.key == "heroes" and self.notice else s.caption
         embed = disnake.Embed(color=ACCENT, description=text or None)
         embed.set_image(file=file)

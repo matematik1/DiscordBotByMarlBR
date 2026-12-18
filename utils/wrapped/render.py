@@ -1,6 +1,6 @@
 """Малювання слайдів Dota 2 Wrapped (Pillow). Усе процедурне: фон, гірлянди, ялинки, лавр, діаграми.
 
-Головна функція: build_slides(data, name, avatar_bytes) -> список Slide (ключ, назва, PNG-байти, підпис).
+Головна функція: build_slides(data, name, avatar_bytes) -> список Slide (ключ, назва, JPEG-байти, підпис).
 Шрифти беремо з assets/fonts (DejaVu Sans + Serif Bold із кирилицею), як і в /me.
 """
 from __future__ import annotations
@@ -38,7 +38,7 @@ THEMES = [
 class Slide:
     key: str
     title: str
-    png: bytes
+    jpg: bytes
     caption: str = ""
 
 
@@ -116,14 +116,49 @@ def rgba(c, a):
 
 # ---------------------------------------------------------------- фон
 
-@lru_cache(maxsize=12)
+BG_DIR = os.path.join("assets", "wrapped_bg")
+
+
+@lru_cache(maxsize=1)
+def _photo_files() -> tuple[str, ...]:
+    """Фото-фони (assets/wrapped_bg/*.jpg, джерела в CREDITS.md). Немає файлів, малюємо процедурний фон."""
+    try:
+        return tuple(sorted(os.path.join(BG_DIR, f) for f in os.listdir(BG_DIR) if f.lower().endswith((".jpg", ".jpeg", ".png"))))
+    except OSError:
+        return ()
+
+
+def _photo(seed: int) -> Image.Image | None:
+    files = _photo_files()
+    if not files:
+        return None
+    try:
+        with Image.open(files[(seed - 1) % len(files)]) as im:
+            im = im.convert("RGBA")
+            scale = max(W / im.width, H / im.height)
+            im = im.resize((round(im.width * scale), round(im.height * scale)), Image.Resampling.LANCZOS)
+            left, top = (im.width - W) // 2, (im.height - H) // 2
+            return im.crop((left, top, left + W, top + H)).filter(ImageFilter.GaussianBlur(1.2))
+    except Exception:
+        return None
+
+
+@lru_cache(maxsize=24)
 def _bg_cached(theme: int, seed: int) -> bytes:
     top, bot, acc, glow = THEMES[theme % len(THEMES)]
     rnd = random.Random(seed * 131 + theme)
+    photo = _photo(seed)
     img = Image.new("RGBA", (W, H))
     d = ImageDraw.Draw(img)
     for y in range(H):
         d.line([(0, y), (W, y)], fill=mix(top, bot, y / (H - 1)) + (255,))
+    if photo is not None:
+        # фото під темним тонованим шаром: текст лишається читабельним, а фон у кожного слайда свій
+        img.alpha_composite(photo)
+        col = Image.new("RGBA", (1, H))
+        col.putdata([(*mix(top, bot, y / (H - 1)), int(105 + 80 * y / (H - 1))) for y in range(H)])
+        img.alpha_composite(col.resize((W, H)))
+        d = ImageDraw.Draw(img)
     # м'яке свічення (малюємо в 1/4 розміру, потім розтягуємо)
     g = Image.new("RGBA", (W // 4, H // 4), (0, 0, 0, 0))
     gd = ImageDraw.Draw(g)
@@ -131,7 +166,7 @@ def _bg_cached(theme: int, seed: int) -> bytes:
     gd.ellipse((-40, H // 4 * .78, W // 4 * .5, H // 4 * 1.2), fill=rgba(acc, 34))
     g = g.filter(ImageFilter.GaussianBlur(26)).resize((W, H), Image.Resampling.BILINEAR)
     img.alpha_composite(g)
-    # ялинки внизу
+    # ялинки внизу (без фото-фону)
     trees = layer()
     td = ImageDraw.Draw(trees)
     for cx, base, hgt, shade in ((90, H + 20, 520, 0), (1000, H + 30, 600, 1), (300, H + 40, 380, 2), (790, H + 40, 340, 2)):
@@ -142,7 +177,8 @@ def _bg_cached(theme: int, seed: int) -> bytes:
             half = 40 + t * (hgt / 7)
             td.polygon([(cx, ty - 30), (cx - half, ty + hgt / tiers + 40), (cx + half, ty + hgt / tiers + 40)],
                        fill=rgba(col, 230))
-    img.alpha_composite(trees)
+    if photo is None:
+        img.alpha_composite(trees)
     # гірлянда
     glow_l, crisp = layer(), layer()
     gl, cd = ImageDraw.Draw(glow_l), ImageDraw.Draw(crisp)
@@ -178,8 +214,8 @@ def _bg_cached(theme: int, seed: int) -> bytes:
     dark = Image.new("RGBA", (W, H), (0, 0, 0, 120))
     dark.putalpha(ImageChops.invert(vig).point(lambda v: v * 120 // 255))
     img.alpha_composite(dark)
-    buf = io.BytesIO()
-    img.convert("RGB").save(buf, "PNG")
+    buf = io.BytesIO()   # у кеші тримаємо JPEG, а не сирі пікселі (4 МБ на фон)
+    img.convert("RGB").save(buf, "JPEG", quality=95, subsampling=0)
     return buf.getvalue()
 
 
@@ -210,9 +246,10 @@ def frame(theme: int, title: str | None, sub: str, *, seed: int = 1, title_size=
     return img, d, y
 
 
-def to_png(img: Image.Image) -> bytes:
+def to_jpg(img: Image.Image) -> bytes:
+    """JPEG q90: фото-фони в PNG виходять по ~1 МБ і довго кодуються, а Discord однаково показує прев'ю."""
     buf = io.BytesIO()
-    img.convert("RGB").save(buf, "PNG")
+    img.convert("RGB").save(buf, "JPEG", quality=90, subsampling=0)
     return buf.getvalue()
 
 
@@ -229,6 +266,8 @@ def tile(img, d, box, value, label, acc, vsize=44):
 
 def rows(img, d, y, items, acc, row_h=84, x0=72, x1=W - 72, val_color=CREAM):
     """Таблиця «ярлик ... значення» з тонкими лініями."""
+    panel(img, (x0 - 24, y - 8, x1 + 24, y + row_h * len(items) + 8), 28, fill=(8, 6, 24, 110), outline=(255, 255, 255, 30))
+    d = ImageDraw.Draw(img)
     for label, value in items:
         d.text((x0, y + row_h / 2), label, font=font(30, "reg"), fill=DIM, anchor="lm")
         d.text((x1, y + row_h / 2), value, font=fit(d, value, "bold", 34, x1 - x0 - 380), fill=val_color, anchor="rm")
@@ -481,7 +520,7 @@ def s_stats(data, name, avatar):
              ("Урон по строениям", C.fmt_int(data["tower_damage"])), ("Исцеление", C.fmt_int(data["healing"])),
              ("Добито крипов", C.fmt_int(data["last_hits"])), ("Денаи", C.fmt_int(data["denies"])),
              ("GPM / XPM", f"{C.fmt_int(data['avg_gpm'])} / {C.fmt_int(data['avg_xpm'])}")]
-    rows(img, d, y + 170, items, acc, row_h=83)
+    rows(img, d, y + 170, items, acc, row_h=76)
     return img
 
 
@@ -652,7 +691,7 @@ def s_achievements(data, name, avatar, part: int, per=10):
     items = achievements(data)
     chunk = items[part * per:(part + 1) * per]
     pages = math.ceil(len(items) / per)
-    img, d, y = frame(2, "История достижений", f"{name} · {part + 1}/{pages}", seed=10, title_size=70)
+    img, d, y = frame(2, "История достижений", f"{name} · {part + 1}/{pages}", seed=10 + part, title_size=70)
     acc = THEMES[2][2]
     row_h, gap = 82, 9
     for i, (title, text, icon, match, col) in enumerate(chunk):
@@ -670,7 +709,7 @@ def s_achievements(data, name, avatar, part: int, per=10):
 
 
 def s_words(data, name, avatar):
-    img, d, y = frame(5, "Слова года", name, seed=11)
+    img, d, y = frame(5, "Слова года", name, seed=12)
     acc = THEMES[5][2]
     words = data["words"]
     cx, cy, R = W // 2, y + 400, 440
@@ -712,7 +751,7 @@ def s_words(data, name, avatar):
 
 
 def s_archetype(data, name, avatar):
-    img, d, y = frame(4, "Твой игровой архетип", name, seed=12)
+    img, d, y = frame(4, "Твой игровой архетип", name, seed=13)
     acc = THEMES[4][2]
     arch, ver = C.archetype(data), C.verdict(data)
     cx = W // 2
@@ -772,4 +811,4 @@ def build_slides(data: dict, name: str, avatar_bytes: bytes | None = None) -> li
         plan.append(("words", "Слова года", s_words))
     plan.append(("arch", "Твой архетип", s_archetype))
     captions = {"time": "", "quiz": "Кого ты пикал чаще всего? Выбери кнопкой."}
-    return [Slide(k, t, to_png(fn(data, name, avatar)), captions.get(k, "")) for k, t, fn in plan]
+    return [Slide(k, t, to_jpg(fn(data, name, avatar)), captions.get(k, "")) for k, t, fn in plan]
